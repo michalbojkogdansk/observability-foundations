@@ -174,8 +174,13 @@ input.tslider::-moz-range-thumb { width:12px; height:12px; border-radius:50%; ba
 canvas#baseline-chart { height:140px; background:transparent; border:1px solid var(--line); border-radius:0; }
 
 .alert-rba { border:1px solid var(--line); padding:0.7rem 0.9rem; animation:fadeIn 0.35s ease-out; background:var(--surface); }
-.alert-rba.warn { border-color:var(--warn); background:color-mix(in srgb,var(--warn) 12%,var(--surface)); }
-.alert-rba.crit { border-color:var(--bad); background:color-mix(in srgb,var(--bad) 12%,var(--surface)); }
+.alert-rba { display:flex; gap:0.75rem; align-items:flex-start; }
+.alert-rba .ico { flex:none; width:1.6rem; height:1.6rem; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:1rem; line-height:1; background:var(--faint); color:#fff; margin-top:0.05rem; }
+.alert-rba .body { flex:1; min-width:0; }
+.alert-rba.warn { border-color:var(--warn); }
+.alert-rba.warn .ico { background:var(--warn); color:var(--on-warn); }
+.alert-rba.crit { border-color:var(--bad); }
+.alert-rba.crit .ico { background:var(--bad); color:var(--on-bad); }
 .alert-rba.done { opacity:0.6; }
 .alert-rba .h { font-size:0.8rem; font-weight:700; }
 .alert-rba .b { font-size:0.72rem; color:var(--muted); margin-top:0.15rem; line-height:1.45; }
@@ -728,7 +733,7 @@ function raiseAlert(u, a, ev){
   var card = document.createElement('div');
   card.id = id;
   card.className = 'alert-rba ' + (crit ? 'crit' : 'warn');
-  card.innerHTML =
+  card.innerHTML = '<div class="ico" aria-hidden="true">!</div><div class="body">' +
     '<div class="h">' + (crit ? 'Blocked sign-in' : 'Unusual sign-in, step-up issued') + ' · <span class="mono font-normal">' + u.login + '</span></div>' +
     '<div class="b">Score ' + a.score + ': ' + reasons.join('; ') + '. RBAC permitted it, the risk engine did not.</div>' +
     '<div class="b mono faint">ref ' + ev.ref + ' · ' + u.device + ' · ' + net().where + ' ' + net().net + '</div>' +
@@ -736,7 +741,7 @@ function raiseAlert(u, a, ev){
     '<div class="flex gap-2 mt-2 alert-actions">' +
       '<button class="btn-line" onclick="triage(\'' + id + '\',\'' + u.id + '\',\'benign\')">Mark benign</button>' +
       '<button class="btn-line bad" onclick="triage(\'' + id + '\',\'' + u.id + '\',\'lock\')">Lock account</button>' +
-    '</div>';
+    '</div></div>';
   var zone = document.getElementById('alert-zone');
   zone.insertBefore(card, zone.firstChild);
   while (zone.children.length > 3) zone.removeChild(zone.lastChild);
@@ -760,7 +765,7 @@ function triage(id, uid, action){
   unlock.className = 'btn-line mt-2';
   unlock.textContent = 'Unlock ' + u.login;
   unlock.onclick = function(){ state.locked[uid] = false; updateAlert(id, 'Account unlocked by analyst. Closed.', 'done'); unlock.remove(); };
-  card.appendChild(unlock);
+  card.querySelector('.body').appendChild(unlock);
   pushFeed({ ts: 'secops', who: 'lock ' + u.login, score: null, decision: 'locked', mine: true });
   if (state.user === uid && (state.screen === 'home' || state.screen === 'mfa')){ state.screen = 'kicked'; renderBrowser(); }
 }
