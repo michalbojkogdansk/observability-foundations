@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Risk-Based Access Control | Observability Foundations</title>
+<link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class' }</script>
+<link rel="stylesheet" href="shared/style.css" />
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<style>
+/* ═══ Palette: neutral graphite / paper, one accent, muted status colors ═══ */
+:root {
+  --bg:#f3f3f0; --surface:#ffffff; --surface2:#f8f8f6; --line:#e1e1dc; --line2:#ececE8;
+  --text:#1f2123; --muted:#6a6e72; --faint:#a0a3a6;
+  --accent:#2f5f73; --accent-soft:rgba(47,95,115,0.08);
+  --ok:#2e7d4f; --warn:#d97706; --bad:#d32f2f;
+  --on-ok:#ffffff; --on-warn:#1a1000; --on-bad:#ffffff;
+  --mono:'JetBrains Mono','Consolas','Menlo',monospace;
+}
+html.dark {
+  --bg:#111315; --surface:#171a1d; --surface2:#1c2023; --line:#2a2e33; --line2:#23272b;
+  --text:#e4e4e0; --muted:#979ca1; --faint:#646a70;
+  --accent:#8db1c2; --accent-soft:rgba(141,177,194,0.08);
+  --ok:#5fb383; --warn:#f59e0b; --bad:#ef4444;
+  --on-ok:#06180e; --on-warn:#1a1000; --on-bad:#ffffff;
+}
+html body, html.dark body { background:var(--bg); color:var(--text); }
+.rba { color:var(--text); }
+
+.mono { font-family:var(--mono); }
+.lbl  { font-family:var(--mono); font-size:0.64rem; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted); }
+.muted { color:var(--muted); } .faint { color:var(--faint); }
+.c-ok { color:var(--ok); } .c-warn { color:var(--warn); } .c-bad { color:var(--bad); } .c-acc { color:var(--accent); }
+
+/* ── Header ── */
+.rba-head { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; flex-wrap:wrap; padding-bottom:1rem; border-bottom:1px solid var(--line); margin-bottom:1.25rem; }
+.rba-head h1 { font-size:1.6rem; font-weight:300; letter-spacing:-0.01em; color:var(--text); }
+.rba-head h1 b { font-weight:700; }
+
+/* ── Concept strip ── */
+.concepts { display:grid; grid-template-columns:repeat(3,1fr); border:1px solid var(--line); background:var(--surface); margin-bottom:1.25rem; }
+.concepts > div { padding:0.9rem 1.1rem; }
+.concepts > div + div { border-left:1px solid var(--line); }
+.concepts .n { font-family:var(--mono); font-size:0.7rem; color:var(--accent); }
+.concepts h3 { font-size:0.85rem; font-weight:700; margin:0.15rem 0 0.3rem; }
+.concepts p { font-size:0.75rem; line-height:1.5; color:var(--muted); }
+@media (max-width:900px){ .concepts { grid-template-columns:1fr; } .concepts > div + div { border-left:none; border-top:1px solid var(--line); } }
+
+/* ── Control bar ── */
+.controls { display:flex; flex-wrap:wrap; gap:1.1rem 2rem; align-items:flex-end; padding:1rem 1.1rem; background:var(--surface); border:1px solid var(--line); border-bottom:none; }
+.controls > .grow { flex:1 1 320px; }
+.controls .ticks, .link-btn { white-space:nowrap; }
+.seg { display:inline-flex; border:1px solid var(--line); }
+.seg button { background:transparent; border:none; padding:0.4rem 0.7rem; font-size:0.74rem; color:var(--muted); cursor:pointer; transition:background 0.15s,color 0.15s; }
+.seg button + button { border-left:1px solid var(--line); }
+.seg button:hover { color:var(--text); }
+.seg button.on { background:var(--text); color:var(--bg); }
+.seg.days button { padding:0.4rem 0.55rem; font-family:var(--mono); font-size:0.7rem; }
+.who-btn { display:flex; align-items:center; gap:0.5rem; text-align:left; }
+.initials { width:26px; height:26px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:0.64rem; font-weight:700; border:1px solid currentColor; flex-shrink:0; }
+.who-btn small { display:block; font-size:0.64rem; opacity:0.75; }
+
+.time-row { display:flex; align-items:center; gap:0.9rem; }
+.time-big { font-family:var(--mono); font-size:1.7rem; font-weight:500; letter-spacing:0.02em; min-width:5.2ch; }
+input.tslider { -webkit-appearance:none; appearance:none; width:100%; height:2px; background:var(--line); outline:none; }
+input.tslider::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:14px; border-radius:50%; background:var(--text); cursor:pointer; border:3px solid var(--surface); box-shadow:0 0 0 1px var(--text); }
+input.tslider::-moz-range-thumb { width:12px; height:12px; border-radius:50%; background:var(--text); cursor:pointer; border:2px solid var(--surface); }
+.ticks { display:flex; justify-content:space-between; font-family:var(--mono); font-size:0.58rem; color:var(--faint); margin-top:0.3rem; }
+.link-btn { background:none; border:none; padding:0.2rem 0; font-size:0.74rem; color:var(--text); cursor:pointer; border-bottom:1px solid var(--line); display:block; text-align:left; }
+.link-btn:hover { border-bottom-color:var(--text); }
+.link-btn .mono { color:var(--muted); font-size:0.68rem; margin-left:0.3rem; }
+
+/* ── Split console ── */
+.split { display:grid; grid-template-columns:5fr 7fr; border:1px solid var(--line); background:var(--surface); }
+@media (max-width:1000px){ .split { grid-template-columns:1fr; } .split > .side-sec { border-left:none !important; border-top:1px solid var(--line); } }
+.side-head { display:flex; justify-content:space-between; align-items:center; padding:0.6rem 1.1rem; border-bottom:1px solid var(--line); background:var(--surface2); }
+.side-head .t { font-size:0.8rem; font-weight:700; letter-spacing:0.02em; }
+.side-sec { border-left:1px solid var(--line); }
+.side-body { padding:1.1rem; }
+
+/* ── Employee device ── */
+.device { position:sticky; top:110px; }
+.device-bar { display:flex; align-items:center; gap:0.6rem; padding:0.4rem 0.7rem; border:1px solid var(--line); border-bottom:none; font-family:var(--mono); font-size:0.66rem; color:var(--muted); background:var(--surface2); }
+.device-bar .url { flex:1; }
+.net-ind { display:inline-flex; align-items:center; gap:0.3rem; padding:0.05rem 0.45rem; border:1px solid var(--line); color:var(--text); }
+.net-ind svg, .conn svg { width:13px; height:13px; flex-shrink:0; }
+.net-ind.vpn { border-color:var(--accent); color:var(--accent); }
+.conn { display:flex; align-items:center; gap:0.55rem; margin-top:0.9rem; padding:0.5rem 0.6rem; border:1px solid var(--line); background:var(--surface2); }
+.conn.vpn { border-color:var(--accent); }
+.conn svg { width:18px; height:18px; }
+.conn .ct { font-size:0.72rem; font-weight:600; }
+.conn .cs { font-family:var(--mono); font-size:0.6rem; color:var(--muted); }
+.conn.direct { border-color:var(--warn); }
+.conn.direct .ct { color:var(--warn); }
+.net-ind.direct { border-color:var(--warn); color:var(--warn); }
+.net-ind { cursor:default; }
+.vpn-row { display:flex; align-items:center; justify-content:space-between; margin-top:0.45rem; font-size:0.68rem; color:var(--muted); }
+.vpn-sw { position:relative; width:34px; height:18px; border-radius:9px; border:1px solid var(--line); background:var(--line2); cursor:pointer; transition:background 0.2s,border-color 0.2s; flex-shrink:0; }
+.vpn-sw::after { content:''; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:50%; background:var(--muted); transition:transform 0.2s,background 0.2s; }
+.vpn-sw.on { background:var(--accent); border-color:var(--accent); }
+.vpn-sw.on::after { transform:translateX(16px); background:var(--surface); }
+.vpn-sw:disabled { opacity:0.4; cursor:not-allowed; }
+.conn .live.off { background:var(--warn); }
+.conn .live { width:7px; height:7px; border-radius:50%; background:var(--ok); margin-left:auto; flex-shrink:0; }
+.device-screen { border:1px solid var(--line); min-height:380px; display:flex; align-items:center; justify-content:center; padding:1.5rem;
+  background-color:var(--surface2);
+  background-image:radial-gradient(var(--line) 1px, transparent 1px); background-size:14px 14px; }
+.screen-card { width:100%; max-width:300px; background:var(--surface); border:1px solid var(--line); padding:1.4rem; }
+.brand { font-weight:300; font-size:1.15rem; letter-spacing:0.02em; }
+.brand b { font-weight:700; }
+.field { display:block; width:100%; padding:0.5rem 0.6rem; border:1px solid var(--line); background:var(--surface2); font-size:0.8rem; color:var(--text); margin:0.2rem 0 0.7rem; font-family:inherit; }
+.btn-primary-rba { width:100%; padding:0.6rem; background:var(--text); color:var(--bg); border:none; font-size:0.8rem; font-weight:600; cursor:pointer; letter-spacing:0.02em; transition:opacity 0.15s; }
+.btn-primary-rba:hover { opacity:0.85; }
+.btn-line { padding:0.38rem 0.8rem; background:transparent; border:1px solid var(--line); color:var(--text); font-size:0.74rem; cursor:pointer; }
+.btn-line:hover { border-color:var(--text); }
+.btn-line.ok { color:var(--ok); border-color:color-mix(in srgb,var(--ok) 45%,transparent); }
+.btn-line.bad { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 45%,transparent); }
+.spinner { width:28px; height:28px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--text); animation:spin 0.8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--line); border:1px solid var(--line); margin-top:0.9rem; }
+.tiles div { background:var(--surface); padding:0.7rem 0.3rem; text-align:center; font-size:0.7rem; color:var(--muted); }
+.mfa-num { font-family:var(--mono); font-size:2.4rem; font-weight:500; letter-spacing:0.1em; }
+.state-mark { font-family:var(--mono); font-size:0.66rem; letter-spacing:0.12em; text-transform:uppercase; padding-bottom:0.3rem; margin-bottom:0.6rem; border-bottom:1px solid currentColor; display:inline-block; }
+
+/* ── SecOps ── */
+.kpis { display:grid; grid-template-columns:repeat(4,1fr); border:1px solid var(--line); margin-bottom:1.1rem; }
+.kpis > div { padding:0.55rem 0.8rem; }
+.kpis > div + div { border-left:1px solid var(--line); }
+.kpis .n { font-family:var(--mono); font-size:1.25rem; font-weight:500; }
+.dot { display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:0.35rem; vertical-align:middle; }
+.bg-ok { background:var(--ok); } .bg-warn { background:var(--warn); } .bg-bad { background:var(--bad); } .bg-n { background:var(--faint); }
+
+.pipe { display:flex; align-items:stretch; }
+.pstep { flex:1; padding:0.55rem 0.6rem; border:1px solid var(--line); transition:all 0.3s; position:relative; }
+.pstep + .pstep { border-left:none; }
+.pstep .k { font-family:var(--mono); font-size:0.6rem; color:var(--faint); }
+.pstep .t { font-size:0.74rem; font-weight:600; }
+.pstep .v { font-family:var(--mono); font-size:0.68rem; min-height:1.1em; margin-top:0.1rem; }
+.pstep.idle .t { color:var(--faint); }
+.pstep.working { background:var(--accent-soft); }
+.pstep.working .v::after { content:'…'; animation:blink 0.8s steps(2) infinite; }
+@keyframes blink { 50% { opacity:0; } }
+.pstep.working { outline:1px solid var(--accent); outline-offset:-1px; }
+.pstep.ok   { background:var(--ok);   border-color:var(--ok); }
+.pstep.warn { background:var(--warn); border-color:var(--warn); }
+.pstep.bad  { background:var(--bad);  border-color:var(--bad); }
+.pstep.ok,   .pstep.ok .k,   .pstep.ok .t,   .pstep.ok .v   { color:var(--on-ok); }
+.pstep.warn, .pstep.warn .k, .pstep.warn .t, .pstep.warn .v { color:var(--on-warn); }
+.pstep.bad,  .pstep.bad .k,  .pstep.bad .t,  .pstep.bad .v  { color:var(--on-bad); }
+.pstep.ok .v, .pstep.warn .v, .pstep.bad .v { font-weight:700; }
+.pstep.ok .k, .pstep.warn .k, .pstep.bad .k { opacity:0.8; }
+
+.score-row { display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:0.5rem; }
+.score-num { font-family:var(--mono); font-size:2.6rem; font-weight:300; line-height:1; }
+.verdict { font-family:var(--mono); font-size:0.72rem; letter-spacing:0.1em; padding:0.25rem 0.6rem; border:1px solid var(--line); color:var(--muted); }
+.verdict.allow { color:var(--on-ok); border-color:var(--ok); background:var(--ok); font-weight:700; }
+.verdict.stepup { color:var(--on-warn); border-color:var(--warn); background:var(--warn); font-weight:700; }
+.verdict.block, .verdict.locked { color:var(--on-bad); border-color:var(--bad); background:var(--bad); font-weight:700; }
+.gauge { position:relative; height:6px; background:var(--line2); }
+.gauge .zone { position:absolute; top:-3px; bottom:-3px; width:1px; background:var(--faint); }
+.gauge .fill { position:absolute; left:0; top:0; bottom:0; background:var(--text); transition:width 0.8s cubic-bezier(0.4,0,0.2,1), background 0.3s; }
+.gscale { position:relative; height:1rem; font-family:var(--mono); font-size:0.58rem; color:var(--faint); margin-top:0.3rem; }
+.gscale span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+
+.sig { width:100%; border-collapse:collapse; font-size:0.72rem; margin-top:0.8rem; }
+.sig th { text-align:left; font-family:var(--mono); font-size:0.58rem; letter-spacing:0.1em; text-transform:uppercase; color:var(--faint); font-weight:500; padding:0.3rem 0.4rem; border-bottom:1px solid var(--line); }
+.sig td { padding:0.42rem 0.4rem; border-bottom:1px solid var(--line2); vertical-align:top; }
+.sig td.p { text-align:right; font-family:var(--mono); white-space:nowrap; }
+.sig tr.total td { border-bottom:none; font-weight:700; }
+.sig .held { font-size:0.6rem; color:var(--faint); font-style:italic; font-weight:400; }
+
+canvas#baseline-chart { height:140px; background:transparent; border:1px solid var(--line); border-radius:0; }
+
+.alert-rba { border:1px solid var(--line); padding:0.7rem 0.9rem; animation:fadeIn 0.35s ease-out; background:var(--surface); }
+.alert-rba.warn { border-color:var(--warn); background:color-mix(in srgb,var(--warn) 12%,var(--surface)); }
+.alert-rba.crit { border-color:var(--bad); background:color-mix(in srgb,var(--bad) 12%,var(--surface)); }
+.alert-rba.done { opacity:0.6; }
+.alert-rba .h { font-size:0.8rem; font-weight:700; }
+.alert-rba .b { font-size:0.72rem; color:var(--muted); margin-top:0.15rem; line-height:1.45; }
+
+.feed { height:210px; overflow-y:auto; border:1px solid var(--line); font-family:var(--mono); font-size:0.68rem; background:var(--surface2); }
+.frow { display:grid; grid-template-columns:72px 1fr 36px 96px; gap:0.5rem; padding:0.28rem 0.6rem; border-bottom:1px solid var(--line2); animation:slideIn 0.25s ease; align-items:center; }
+.frow.mine { background:var(--accent-soft); }
+.frow .ts { color:var(--faint); }
+.frow .sc { text-align:right; color:var(--muted); }
+.frow .dec { text-align:right; }
+@keyframes slideIn { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:none; } }
+
+.chk { display:inline-flex; align-items:center; gap:0.4rem; font-size:0.7rem; color:var(--muted); cursor:pointer; user-select:none; }
+.chk input { accent-color:var(--text); }
+.sec-block { margin-bottom:1.25rem; }
+.sec-block > .lbl { display:flex; justify-content:space-between; gap:1rem; margin-bottom:0.45rem; }
+.nt { text-transform:none; letter-spacing:0; }
+</style>
+</head>
+<body class="min-h-screen">
+<div id="site-nav"></div>
+
+<main class="rba max-w-[1400px] mx-auto px-4 py-8 pt-6">
+
+  <div class="rba-head">
+    <h1><b>Risk-Based</b> Access Control</h1>
+    <span class="lbl">Scenario 1 · time, day &amp; place</span>
+  </div>
+
+  <div class="concepts">
+    <div>
+      <div class="n">01 · RBAC</div>
+      <h3>May this role do this?</h3>
+      <p>Role-Based Access Control maps a role to permissions. It is static: the same answer at 09:00 on Tuesday and at 03:00 on Sunday.</p>
+    </div>
+    <div>
+      <div class="n">02 · Risk signals</div>
+      <h3>Does this look like them?</h3>
+      <p>A risk engine compares the attempt with the person's own baseline: usual hours, days, work location, network, device. Each deviation adds points to a 0 to 100 score.</p>
+    </div>
+    <div>
+      <div class="n">03 · Decision</div>
+      <h3>Allow, verify, or block</h3>
+      <p>Below 30: allow. 30 to 69: step-up (extra proof, e.g. a phone approval). 70 and above: block and alert SecOps.</p>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <div>
+      <div class="lbl mb-2">Person</div>
+      <div class="seg" id="user-picker"></div>
+    </div>
+    <div>
+      <div class="lbl mb-2">Day</div>
+      <div class="seg days" id="day-set"></div>
+    </div>
+    <div>
+      <div class="lbl mb-2">Working from</div>
+      <div class="seg" id="loc-set"></div>
+      <div class="ticks" style="justify-content:flex-start">policy: home Mon, Fri · office Tue-Thu</div>
+    </div>
+    <div class="grow">
+      <div class="lbl mb-2">Time of sign-in</div>
+      <div class="time-row">
+        <div class="time-big" id="time-label">08:14</div>
+        <div class="flex-1">
+          <input type="range" min="0" max="1439" step="1" value="494" id="time-slider" class="tslider" />
+          <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="lbl mb-2">Presets</div>
+      <button class="link-btn" onclick="applyPreset('normal')">Normal login<span class="mono" id="preset-normal-lbl"></span></button>
+      <button class="link-btn mt-1" onclick="applyPreset('unusual')">Unusual login<span class="mono" id="preset-unusual-lbl"></span></button>
+    </div>
+  </div>
+
+  <!-- Split console -->
+  <div class="split">
+    <section>
+      <div class="side-head"><span class="t">Employee</span><span class="lbl">what the user sees</span></div>
+      <div class="side-body">
+        <div class="device">
+          <div class="device-bar"><span class="url">intranet.nordlys.example<span id="url-path">/login</span></span><span id="net-ind" class="net-ind"></span><span id="device-clock"></span></div>
+          <div class="device-screen" id="browser-body"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="side-sec">
+      <div class="side-head"><span class="t">SecOps · Access Monitor</span><span class="lbl">what security sees</span></div>
+      <div class="side-body">
+
+        <div class="kpis">
+          <div><div class="lbl"><span class="dot bg-n"></span>Logins</div><div class="n" id="st-total">0</div></div>
+          <div><div class="lbl"><span class="dot bg-ok"></span>Allowed</div><div class="n" id="st-allow">0</div></div>
+          <div><div class="lbl"><span class="dot bg-warn"></span>Step-up</div><div class="n" id="st-stepup">0</div></div>
+          <div><div class="lbl"><span class="dot bg-bad"></span>Blocked</div><div class="n" id="st-block">0</div></div>
+        </div>
+
+        <div class="sec-block">
+          <div class="lbl"><span>Decision pipeline</span><span id="pipe-who" class="nt">waiting for a sign-in</span></div>
+          <div class="pipe">
+            <div class="pstep idle" id="ps-cred"><div class="k">1</div><div class="t">Credentials</div><div class="v" id="pv-cred"></div></div>
+            <div class="pstep idle" id="ps-rbac"><div class="k">2</div><div class="t">RBAC</div><div class="v" id="pv-rbac"></div></div>
+            <div class="pstep idle" id="ps-risk"><div class="k">3</div><div class="t">Risk engine</div><div class="v" id="pv-risk"></div></div>
+            <div class="pstep idle" id="ps-dec"><div class="k">4</div><div class="t">Decision</div><div class="v" id="pv-dec"></div></div>
+          </div>
+        </div>
+
+        <div class="sec-block">
+          <div class="score-row">
+            <div><div class="lbl mb-1">Risk score</div><div class="score-num" id="score-num">--</div></div>
+            <span class="verdict" id="decision-pill">NO EVENT</span>
+          </div>
+          <div class="gauge"><div class="fill" id="gauge-fill" style="width:0%"></div><div class="zone" style="left:30%"></div><div class="zone" style="left:70%"></div></div>
+          <div class="gscale"><span style="left:0;transform:none">0</span><span style="left:30%">30 step-up</span><span style="left:70%">70 block</span><span style="left:100%;transform:translateX(-100%)">100</span></div>
+          <table class="sig">
+            <thead><tr><th>Signal</th><th>This attempt</th><th>Baseline · 90 days</th><th style="text-align:right">Pts</th></tr></thead>
+            <tbody id="sig-body"><tr><td colspan="4" class="faint" style="text-align:center;padding:1rem">Sign in on the employee side to build the score.</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="sec-block">
+          <div class="lbl"><span>Login-hour baseline · <span id="chart-who" class="nt"></span></span><span class="nt">bars: past logins · line: this attempt</span></div>
+          <canvas id="baseline-chart"></canvas>
+        </div>
+
+        <div id="alert-zone" class="space-y-2"></div>
+
+        <div class="sec-block" style="margin-top:1.25rem;margin-bottom:0">
+          <div class="lbl"><span>Live sign-in feed</span><label class="chk nt"><input type="checkbox" id="ambient-toggle" checked /> background traffic</label></div>
+          <div class="feed" id="feed"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+/* ───────────────────────── theme ───────────────────────── */
+function getPreferredTheme(){ return localStorage.getItem('de-theme') || 'dark'; }
+function applyTheme(t){
+  document.documentElement.classList.toggle('dark', t === 'dark');
+  localStorage.setItem('de-theme', t);
+}
+function toggleTheme(){
+  applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+  var btn = document.getElementById('nav-theme-toggle');
+  if (btn) btn.textContent = document.documentElement.classList.contains('dark') ? '🌙' : '☀️';
+  drawChart();
+}
+applyTheme(getPreferredTheme());
+
+/* ───────────────────────── helpers ───────────────────────── */
+var DAY_NAMES = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+var DAY_ORDER = [1,2,3,4,5,6,0];
+function pad(n){ return (n < 10 ? '0' : '') + n; }
+function fmtMin(m){ return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gauss(r){ var u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function level(s){ return s >= 70 ? 'bad' : s >= 30 ? 'warn' : 'ok'; }
+function scoreColor(s){ return 'var(--' + level(s) + ')'; }
+
+/* ───────────────────────── people + baselines ───────────────────────── */
+// Hybrid work policy: home on Mon and Fri, office Tue to Thu (weekend work, if any, from home).
+var POLICY_LOC = ['home','home','office','office','office','home','home'];
+var NET_DIRECT = { where: 'Home broadband (no VPN)', net: '83.24.117.9', bar: 'NO VPN', title: 'Home Wi-Fi · VPN off', sub: 'direct internet · ISP 83.24.117.9', vpn: false, direct: true,
+  icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5 12a10 10 0 0 1 14 0"/><path d="M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/></svg>' };
+function netOf(loc, vpn){ return loc === 'office' ? LOCS.office : vpn ? LOCS.home : NET_DIRECT; }
+function net(){ return netOf(state.loc, state.vpn); }
+var LOCS = {
+  office: { label: 'Office', where: 'Gdańsk office (corporate LAN)', net: '10.20.x.x',
+    bar: 'NORDLYS-CORP', title: 'Corporate network', sub: 'Wi-Fi NORDLYS-CORP · 10.20.14.37', vpn: false,
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-3 8 3v16"/><path d="M9 21v-4h6v4"/><path d="M8 8h2M14 8h2M8 12h2M14 12h2"/></svg>' },
+  home: { label: 'Home', where: 'Home broadband (VPN)', net: '83.24.x.x',
+    bar: 'VPN', title: 'Nordlys VPN · connected', sub: 'home Wi-Fi · ISP 83.24.117.9', vpn: true,
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><rect x="9" y="10.5" width="6" height="5" rx="1"/><path d="M10.5 10.5V9a1.5 1.5 0 0 1 3 0v1.5"/></svg>' }
+};
+
+// Fixed seeds: every visitor (and every demo) sees the same 90-day history.
+function buildBaseline(seed, genDay){
+  var r = mulberry32(seed), logins = [];
+  for (var d = 0; d < 90; d++){
+    var wd = (d + 1) % 7; // day 0 of the window is a Monday
+    genDay(r, wd, function(hours, dayShift){
+      var h = ((hours % 24) + 24) % 24, lwd = (wd + (dayShift || 0)) % 7;
+      var loc = POLICY_LOC[lwd]; if (r() < 0.06) loc = loc === 'office' ? 'home' : 'office';
+      logins.push({ wd: lwd, min: Math.floor(h * 60), loc: loc });
+    });
+  }
+  var hours = new Array(24).fill(0), days = new Array(7).fill(0), locs = [0,1,2,3,4,5,6].map(function(){ return { office: 0, home: 0 }; });
+  logins.forEach(function(l){ hours[Math.floor(l.min / 60)]++; days[l.wd]++; locs[l.wd][l.loc]++; });
+  return { logins: logins, hours: hours, days: days, locs: locs, total: logins.length };
+}
+
+var USERS = {
+  anna: {
+    id: 'anna', login: 'anna.nowak', name: 'Anna Nowak', initials: 'AN',
+    role: 'Finance Analyst', group: 'grp-finance', shift: 'day shift',
+    device: 'NB-FIN-0142',
+    presets: { normal: { wd: 2, min: 8 * 60 + 14, loc: 'office' }, unusual: { wd: 0, min: 3 * 60 + 47, loc: 'office' } },
+    base: buildBaseline(4242, function(r, wd, add){
+      if (wd === 0 || wd === 6){ if (r() < 0.04) add(10.5 + gauss(r) * 0.6); return; }
+      if (r() < 0.06) return;
+      add(8.0 + gauss(r) * 0.45);
+      if (r() < 0.55) add(13.0 + gauss(r) * 0.6);
+      if (r() < 0.06) add(18.4 + gauss(r) * 0.4);
+    })
+  },
+  tomasz: {
+    id: 'tomasz', login: 'tomasz.wrona', name: 'Tomasz Wrona', initials: 'TW',
+    role: 'NOC Engineer', group: 'grp-noc', shift: 'night shift',
+    device: 'NB-NOC-0077',
+    presets: { normal: { wd: 1, min: 3 * 60 + 47, loc: 'home' }, unusual: { wd: 6, min: 14 * 60 + 20, loc: 'office' } },
+    base: buildBaseline(7331, function(r, wd, add){
+      if (wd === 5 || wd === 6) return;
+      if (r() < 0.07) return;
+      add(21.75 + gauss(r) * 0.35);
+      if (r() < 0.6)  add(2.6 + gauss(r) * 0.9, 1);
+      if (r() < 0.35) add(5.2 + gauss(r) * 0.35, 1);
+    })
+  }
+};
+
+var RBAC_POLICY = {
+  'grp-finance': ['intranet:read', 'payroll:read', 'erp:write'],
+  'grp-noc':     ['intranet:read', 'monitoring:admin', 'runbooks:write']
+};
+
+/* ───────────────────────── risk engine ───────────────────────── */
+function typicalWindow(b){
+  var hs = []; for (var h = 0; h < 24; h++) if (b.hours[h] / b.total >= 0.03) hs.push(h);
+  if (!hs.length) return 'none';
+  var runs = [], start = hs[0], prev = hs[0];
+  for (var i = 1; i < hs.length; i++){ if (hs[i] === prev + 1){ prev = hs[i]; continue; } runs.push([start, prev]); start = prev = hs[i]; }
+  runs.push([start, prev]);
+  if (runs.length > 1 && runs[0][0] === 0 && runs[runs.length - 1][1] === 23){ var last = runs.pop(); runs[0][0] = last[0]; }
+  return runs.map(function(r){ return pad(r[0]) + '-' + pad((r[1] + 1) % 24); }).join(', ');
+}
+function typicalDays(b){
+  return DAY_ORDER.filter(function(d){ return b.days[d] / b.total >= 0.02; }).map(function(d){ return DAY_NAMES[d]; }).join(' ');
+}
+
+function assess(user, wd, min, loc, vpn){
+  if (vpn === undefined) vpn = true;
+  var b = user.base, h = Math.floor(min / 60);
+  var hc = b.hours[h], hf = hc / b.total, hourPts, hourNote;
+  if (hf >= 0.03){ hourPts = 0; hourNote = 'typical hour'; }
+  else if (hc > 0){ hourPts = 15; hourNote = 'rare hour'; }
+  else {
+    var dist = 24;
+    for (var k = 0; k < 24; k++) if (b.hours[k] / b.total >= 0.03){ var dd = Math.abs(k - h); dist = Math.min(dist, dd, 24 - dd); }
+    hourPts = dist <= 1 ? 30 : dist === 2 ? 45 : 55;
+    hourNote = 'never seen, ' + dist + 'h from usual';
+  }
+  var dc = b.days[wd], df = dc / b.total, dayPts = df >= 0.02 ? 0 : 30;
+  var lc = b.locs[wd], ltot = lc.office + lc.home, locPts, locNote;
+  if (!ltot){ locPts = loc === POLICY_LOC[wd] ? 0 : 30; locNote = 'no history, ' + (locPts ? 'against policy' : 'matches policy'); }
+  else if (lc[loc] / ltot >= 0.2){ locPts = 0; locNote = 'expected'; }
+  else { locPts = 30; locNote = 'unexpected for ' + DAY_NAMES[wd]; }
+  var rbacOk = RBAC_POLICY[user.group].indexOf('intranet:read') >= 0;
+  var netPts = 0, netNow, netBase = 'all ' + b.total + ' logins via corporate LAN or VPN gateway';
+  if (loc === 'office') netNow = 'corporate LAN 10.20.x.x';
+  else if (vpn) netNow = 'VPN gateway (home ISP behind it)';
+  else { netPts = 40; netNow = 'direct from 83.24.117.9 · no VPN, IP never seen'; }
+  var score = Math.min(100, hourPts + dayPts + locPts + netPts);
+  var decision = !rbacOk ? 'block' : score >= 70 ? 'block' : score >= 30 ? 'stepup' : 'allow';
+  return {
+    score: score, decision: decision, rbacOk: rbacOk, hourNote: hourNote, locNote: locNote,
+    signals: [
+      { name: 'RBAC', now: user.group + ' → intranet:read', base: 'policy: ' + RBAC_POLICY[user.group].join(', '), pts: null, gate: rbacOk ? 'PERMIT' : 'DENY' },
+      { name: 'Time of day', now: fmtMin(min) + ' · ' + hourNote, base: hc + ' of ' + b.total + ' logins in the ' + pad(h) + ':00 hour · usual ' + typicalWindow(b), pts: hourPts },
+      { name: 'Day of week', now: DAY_NAMES[wd], base: dc + ' of ' + b.total + ' logins on ' + DAY_NAMES[wd] + ' · usual ' + typicalDays(b), pts: dayPts },
+      { name: 'Work location', now: LOCS[loc].label + ' · ' + locNote, base: lc[loc] + ' of ' + ltot + ' ' + DAY_NAMES[wd] + ' logins from ' + loc + ' · policy: home Mon Fri, office Tue-Thu', pts: locPts },
+      { name: 'Network', now: netNow, base: netBase, pts: netPts },
+      { name: 'Device', now: user.device + ' (managed)', base: 'known device', pts: 0, fixed: true }
+    ]
+  };
+}
+
+/* ───────────────────────── state ───────────────────────── */
+var state = {
+  user: 'anna', wd: 2, min: 8 * 60 + 14, loc: 'office', vpn: true,
+  busy: false,
+  screen: 'login',          // login | checking | home | mfa | blocked | locked | denied | kicked
+  locked: { anna: false, tomasz: false },
+  lastEvent: null,
+  stats: { total: 0, allow: 0, stepup: 0, block: 0 },
+  alertSeq: 0
+};
+
+/* ───────────────────────── controls ───────────────────────── */
+function renderPicker(){
+  document.getElementById('user-picker').innerHTML = Object.keys(USERS).map(function(k){
+    var u = USERS[k];
+    return '<button class="who-btn' + (state.user === k ? ' on' : '') + '" onclick="pickUser(\'' + k + '\')">' +
+      '<span class="initials">' + u.initials + '</span><span>' + u.name + '<small>' + u.role + ', ' + u.shift + '</small></span></button>';
+  }).join('');
+  var u = USERS[state.user];
+  document.getElementById('preset-normal-lbl').textContent = DAY_NAMES[u.presets.normal.wd] + ' ' + fmtMin(u.presets.normal.min) + ' ' + u.presets.normal.loc;
+  document.getElementById('preset-unusual-lbl').textContent = DAY_NAMES[u.presets.unusual.wd] + ' ' + fmtMin(u.presets.unusual.min) + ' ' + u.presets.unusual.loc;
+}
+function renderDays(){
+  document.getElementById('day-set').innerHTML = DAY_ORDER.map(function(d){
+    return '<button class="' + (state.wd === d ? 'on' : '') + '" onclick="pickDay(' + d + ')">' + DAY_NAMES[d] + '</button>';
+  }).join('');
+}
+function renderLoc(){
+  document.getElementById('loc-set').innerHTML = ['office','home'].map(function(l){
+    return '<button class="' + (state.loc === l ? 'on' : '') + '" onclick="pickLoc(\'' + l + '\')">' + LOCS[l].label + '</button>';
+  }).join('');
+}
+function pickLoc(l){ if (state.busy) return; state.loc = l; if (l === 'home') state.vpn = true; renderLoc(); renderClock(); toLogin(); renderBrowser(); }
+function toggleVpn(){ if (state.busy || state.loc !== 'home') return; state.vpn = !state.vpn; renderClock(); state.screen = 'login'; renderBrowser(); }
+function renderClock(){
+  document.getElementById('time-label').textContent = fmtMin(state.min);
+  document.getElementById('time-slider').value = state.min;
+  document.getElementById('device-clock').textContent = DAY_NAMES[state.wd] + ' ' + fmtMin(state.min);
+  var L = net(), ni = document.getElementById('net-ind');
+  ni.className = 'net-ind' + (L.vpn ? ' vpn' : '') + (L.direct ? ' direct' : ''); ni.title = L.title; ni.innerHTML = L.icon + L.bar;
+}
+function toLogin(){ if (state.screen !== 'login'){ state.screen = 'login'; renderBrowser(); } }
+function pickUser(k){
+  if (state.busy) return;
+  state.user = k; state.screen = 'login';
+  renderPicker(); renderBrowser(); drawChart(null);
+}
+function pickDay(d){ if (state.busy) return; state.wd = d; renderDays(); renderClock(); toLogin(); }
+function applyPreset(which){
+  if (state.busy) return;
+  var p = USERS[state.user].presets[which];
+  state.wd = p.wd; state.min = p.min; state.loc = p.loc; state.vpn = true; state.screen = 'login';
+  renderDays(); renderLoc(); renderClock(); renderBrowser();
+}
+document.getElementById('time-slider').addEventListener('input', function(e){
+  if (state.busy){ e.target.value = state.min; return; }
+  state.min = +e.target.value; renderClock(); toLogin();
+});
+
+/* ───────────────────────── employee screen ───────────────────────── */
+function renderBrowser(){
+  var u = USERS[state.user], body = document.getElementById('browser-body'), path = '/login', html = '';
+  var back = '<button class="btn-line mt-4" onclick="toLogin()">Back to sign-in</button>';
+  function card(inner){ return '<div class="screen-card">' + inner + '</div>'; }
+  switch (state.screen){
+    case 'login':
+      html = card(
+        '<div class="brand mb-1"><b>nordlys</b> intranet</div><div class="text-[0.7rem] muted mb-4">Sign in with your company account</div>' +
+        '<label class="lbl">Username</label><input class="field" value="' + u.login + '@nordlys.example" readonly />' +
+        '<label class="lbl">Password</label><input class="field" type="password" value="simulated" readonly />' +
+        '<button class="btn-primary-rba mt-1" onclick="signIn()">Sign in</button>' +
+        '<div class="conn' + (net().vpn ? ' vpn c-acc' : '') + (net().direct ? ' direct' : '') + '">' + net().icon +
+          '<div><div class="ct">' + net().title + '</div><div class="cs">' + net().sub + '</div></div><span class="live' + (net().direct ? ' off' : '') + '"></span></div>' +
+        '<div class="vpn-row"><span>Nordlys VPN' + (state.loc === 'office' ? ' · not needed on office network' : '') + '</span>' +
+          '<button class="vpn-sw' + (state.loc === 'home' && state.vpn ? ' on' : '') + '" onclick="toggleVpn()" title="Switch VPN on/off"' + (state.loc === 'office' ? ' disabled' : '') + '></button></div>' +
+        '<div class="text-[0.6rem] faint mt-2 mono">' + u.device + '</div>');
+      break;
+    case 'checking':
+      path = '/auth';
+      html = '<div class="text-center"><div class="spinner mx-auto mb-3"></div><div class="text-sm">Signing you in…</div></div>';
+      break;
+    case 'home':
+      path = '/home';
+      html = card(
+        '<div class="state-mark c-ok">Signed in</div>' +
+        '<div class="flex items-center gap-2"><span class="initials c-acc">' + u.initials + '</span><div><div class="font-semibold text-sm">Welcome back, ' + u.name.split(' ')[0] + '</div>' +
+        '<div class="text-[0.66rem] muted">' + (state.lastEvent && state.lastEvent.mfaPassed ? 'verified with phone approval' : 'no extra checks needed') + '</div></div></div>' +
+        '<div class="tiles"><div>News</div><div>Wiki</div><div>Leave</div>' +
+        (u.group === 'grp-finance' ? '<div>Payroll</div><div>ERP</div>' : '<div>Monitoring</div><div>Runbooks</div>') + '<div>Canteen</div></div>' +
+        '<div class="text-center">' + back.replace('Back to sign-in', 'Sign out') + '</div>');
+      break;
+    case 'mfa':
+      path = '/verify';
+      html = card(
+        '<div class="state-mark c-warn">Verify it\'s you</div>' +
+        '<div class="text-[0.74rem] muted mb-3">This sign-in looks different from your usual pattern. Enter this number in the Nordlys Authenticator on your phone:</div>' +
+        '<div class="mfa-num text-center mb-4">' + (state.lastEvent ? state.lastEvent.mfaNum : 42) + '</div>' +
+        '<div class="flex gap-2 justify-center"><button class="btn-line ok" onclick="mfaAnswer(true)">Approve on phone</button><button class="btn-line bad" onclick="mfaAnswer(false)">It wasn\'t me</button></div>');
+      break;
+    case 'blocked':
+      path = '/denied';
+      html = card(
+        '<div class="state-mark c-bad">Sign-in blocked</div>' +
+        '<div class="text-[0.74rem] muted">We couldn\'t verify this sign-in. If this was you, contact the IT Service Desk and quote:</div>' +
+        '<div class="mono text-sm mt-2">' + (state.lastEvent ? state.lastEvent.ref : '') + '</div>' + back);
+      break;
+    case 'denied':
+      path = '/denied';
+      html = card('<div class="state-mark c-bad">Sign-in rejected</div><div class="text-[0.74rem] muted">You reported this sign-in as not yours. Security has been notified. Please change your password.</div>' + back);
+      break;
+    case 'locked':
+      path = '/locked';
+      html = card('<div class="state-mark c-bad">Account locked</div><div class="text-[0.74rem] muted">Your account has been locked by Security. Contact the IT Service Desk to restore access.</div>' + back);
+      break;
+    case 'kicked':
+      path = '/session-ended';
+      html = card('<div class="state-mark c-bad">Session terminated</div><div class="text-[0.74rem] muted">Security ended your session and locked the account.</div>' + back);
+      break;
+  }
+  document.getElementById('url-path').textContent = path;
+  body.innerHTML = html;
+}
+
+/* ───────────────────────── sign-in flow ───────────────────────── */
+function setStep(id, cls, val){
+  document.getElementById('ps-' + id).className = 'pstep ' + cls;
+  document.getElementById('pv-' + id).textContent = val || '';
+}
+function resetPipe(){ ['cred','rbac','risk','dec'].forEach(function(s){ setStep(s, 'idle', ''); }); }
+
+function signIn(){
+  if (state.busy) return;
+  var u = USERS[state.user];
+  state.busy = true; state.screen = 'checking'; renderBrowser();
+  document.getElementById('pipe-who').textContent = u.login + ' · ' + DAY_NAMES[state.wd] + ' ' + fmtMin(state.min);
+  resetPipe(); clearScore(); drawChart(null);
+
+  if (state.locked[u.id]){
+    setStep('cred', 'working');
+    setTimeout(function(){
+      setStep('cred', 'bad', 'account locked');
+      var ev = logEvent(u, { score: null, decision: 'locked' });
+      setDecisionUI(null, 'locked');
+      state.lastEvent = ev; state.busy = false; state.screen = 'locked'; renderBrowser();
+    }, 500);
+    return;
+  }
+
+  var a = assess(u, state.wd, state.min, state.loc, state.vpn);
+  var t = 0, step = 450;
+  setStep('cred', 'working');
+  setTimeout(function(){ setStep('cred', 'ok', 'password ok'); setStep('rbac', 'working'); }, t += step);
+  setTimeout(function(){ setStep('rbac', a.rbacOk ? 'ok' : 'bad', a.rbacOk ? 'PERMIT' : 'DENY'); setStep('risk', 'working'); }, t += step);
+  setTimeout(function(){
+    setStep('risk', level(a.score), 'score ' + a.score);
+    setStep('dec', 'working');
+    renderSignals(a); setScore(a.score); drawChart(a);
+  }, t += step);
+  setTimeout(function(){
+    var lbl = { allow: 'ALLOW', stepup: 'STEP-UP MFA', block: 'BLOCK' }[a.decision];
+    setStep('dec', { allow: 'ok', stepup: 'warn', block: 'bad' }[a.decision], lbl);
+    var ev = logEvent(u, a);
+    setDecisionUI(a.score, a.decision);
+    state.lastEvent = ev;
+    state.screen = { allow: 'home', stepup: 'mfa', block: 'blocked' }[a.decision];
+    if (a.decision !== 'allow') raiseAlert(u, a, ev);
+    state.busy = false; renderBrowser();
+  }, t += step);
+}
+
+function mfaAnswer(ok){
+  var ev = state.lastEvent, u = USERS[state.user];
+  if (!ev) return;
+  var ts = DAY_NAMES[state.wd] + ' ' + fmtMin(state.min);
+  if (ok){
+    ev.mfaPassed = true;
+    pushFeed({ ts: ts, who: u.login, score: ev.score, decision: 'mfa-ok', mine: true });
+    updateAlert(ev.alertId, 'User approved the phone prompt. MFA passed, session allowed.', 'done');
+    setStep('dec', 'ok', 'ALLOW after MFA');
+    state.screen = 'home';
+  } else {
+    pushFeed({ ts: ts, who: u.login, score: 100, decision: 'mfa-deny', mine: true });
+    updateAlert(ev.alertId, 'User answered "It wasn\'t me". Credentials likely compromised. Escalated to critical.', 'crit', true);
+    setStep('dec', 'bad', 'DENIED by user');
+    setDecisionUI(100, 'block');
+    state.screen = 'denied';
+  }
+  renderBrowser();
+}
+
+/* ───────────────────────── SecOps ───────────────────────── */
+function clearScore(){
+  var n = document.getElementById('score-num'); n.textContent = '--'; n.style.color = '';
+  document.getElementById('gauge-fill').style.width = '0%';
+  var p = document.getElementById('decision-pill'); p.className = 'verdict'; p.textContent = 'EVALUATING';
+  document.getElementById('sig-body').innerHTML = '<tr><td colspan="4" class="faint" style="text-align:center;padding:1rem">Evaluating…</td></tr>';
+}
+function setScore(s){
+  var n = document.getElementById('score-num'), f = document.getElementById('gauge-fill');
+  n.textContent = s; n.style.color = scoreColor(s);
+  f.style.width = Math.max(1, s) + '%'; f.style.background = scoreColor(s);
+}
+function setDecisionUI(score, decision){
+  var p = document.getElementById('decision-pill');
+  p.className = 'verdict ' + decision;
+  p.textContent = { allow: 'ALLOW', stepup: 'STEP-UP MFA', block: 'BLOCK', locked: 'ACCOUNT LOCKED' }[decision];
+  if (score !== null) setScore(score);
+  if (decision === 'locked'){
+    document.getElementById('sig-body').innerHTML = '<tr><td colspan="4" class="c-bad" style="text-align:center;padding:1rem">Rejected before scoring: account locked by SecOps.</td></tr>';
+  }
+}
+function renderSignals(a){
+  document.getElementById('sig-body').innerHTML = a.signals.map(function(s){
+    var pts = s.pts === null
+      ? '<span class="' + (s.gate === 'PERMIT' ? 'muted' : 'c-bad') + '">' + s.gate + '</span>'
+      : s.pts === 0 ? '<span class="faint">0</span>' : '<span class="c-' + (s.pts < 40 ? 'warn' : 'bad') + '">+' + s.pts + '</span>';
+    return '<tr><td class="font-semibold whitespace-nowrap">' + s.name + (s.fixed ? '<div class="held">held constant</div>' : '') + '</td>' +
+      '<td>' + esc(s.now) + '</td><td class="muted">' + esc(s.base) + '</td><td class="p">' + pts + '</td></tr>';
+  }).join('') +
+  '<tr class="total"><td colspan="3" style="text-align:right">Risk score</td><td class="p" style="color:' + scoreColor(a.score) + '">' + a.score + '</td></tr>';
+}
+
+function logEvent(u, a){
+  var ev = {
+    user: u.id, score: a.score, decision: a.decision,
+    ref: 'RBA-' + Math.floor(100000 + Math.random() * 900000),
+    mfaNum: Math.floor(10 + Math.random() * 90), mfaPassed: false
+  };
+  state.stats.total++;
+  if (a.decision === 'allow') state.stats.allow++;
+  else if (a.decision === 'stepup') state.stats.stepup++;
+  else state.stats.block++;
+  renderStats();
+  pushFeed({ ts: DAY_NAMES[state.wd] + ' ' + fmtMin(state.min), who: u.login, score: a.score, decision: a.decision, mine: true });
+  return ev;
+}
+function renderStats(){
+  ['total','allow','stepup','block'].forEach(function(k){ document.getElementById('st-' + k).textContent = state.stats[k]; });
+}
+
+function pushFeed(e){
+  var feed = document.getElementById('feed');
+  var map = {
+    allow: ['ok','allow'], stepup: ['warn','step-up'], block: ['bad','block'], locked: ['bad','locked'],
+    'mfa-ok': ['ok','mfa passed'], 'mfa-deny': ['bad','mfa denied']
+  }[e.decision];
+  var row = document.createElement('div');
+  row.className = 'frow' + (e.mine ? ' mine' : '');
+  row.innerHTML = '<span class="ts">' + e.ts + '</span><span>' + e.who + '</span>' +
+    '<span class="sc">' + (e.score === null ? '-' : e.score) + '</span>' +
+    '<span class="dec c-' + map[0] + '"><span class="dot bg-' + map[0] + '"></span>' + map[1] + '</span>';
+  feed.insertBefore(row, feed.firstChild);
+  while (feed.children.length > 40) feed.removeChild(feed.lastChild);
+}
+
+function raiseAlert(u, a, ev){
+  var id = 'alert-' + (++state.alertSeq);
+  ev.alertId = id;
+  var reasons = [];
+  if (a.signals[1].pts) reasons.push('sign-in at ' + fmtMin(state.min) + ' (' + a.hourNote + ')');
+  if (a.signals[2].pts) reasons.push(DAY_NAMES[state.wd] + ' is not one of ' + u.name.split(' ')[0] + '\'s working days');
+  if (a.signals[3].pts) reasons.push('working from ' + state.loc + ' on ' + DAY_NAMES[state.wd] + ', policy expects ' + POLICY_LOC[state.wd]);
+  if (a.signals[4].pts) reasons.push('connected directly from an unknown home IP, VPN off');
+  var crit = a.decision === 'block';
+  var card = document.createElement('div');
+  card.id = id;
+  card.className = 'alert-rba ' + (crit ? 'crit' : 'warn');
+  card.innerHTML =
+    '<div class="h">' + (crit ? 'Blocked sign-in' : 'Unusual sign-in, step-up issued') + ' · <span class="mono font-normal">' + u.login + '</span></div>' +
+    '<div class="b">Score ' + a.score + ': ' + reasons.join('; ') + '. RBAC permitted it, the risk engine did not.</div>' +
+    '<div class="b mono faint">ref ' + ev.ref + ' · ' + u.device + ' · ' + net().where + ' ' + net().net + '</div>' +
+    '<div class="b alert-status">' + (crit ? 'Waiting for analyst triage.' : 'Waiting for the user to answer the phone prompt.') + '</div>' +
+    '<div class="flex gap-2 mt-2 alert-actions">' +
+      '<button class="btn-line" onclick="triage(\'' + id + '\',\'' + u.id + '\',\'benign\')">Mark benign</button>' +
+      '<button class="btn-line bad" onclick="triage(\'' + id + '\',\'' + u.id + '\',\'lock\')">Lock account</button>' +
+    '</div>';
+  var zone = document.getElementById('alert-zone');
+  zone.insertBefore(card, zone.firstChild);
+  while (zone.children.length > 3) zone.removeChild(zone.lastChild);
+}
+function updateAlert(id, text, cls, keepActions){
+  var card = document.getElementById(id); if (!card) return;
+  card.className = 'alert-rba ' + cls;
+  card.querySelector('.alert-status').textContent = text;
+  if (!keepActions){ var act = card.querySelector('.alert-actions'); if (act) act.remove(); }
+}
+function triage(id, uid, action){
+  var u = USERS[uid];
+  if (action === 'benign'){
+    updateAlert(id, 'Marked benign by analyst (confirmed with ' + u.name.split(' ')[0] + '). Closed.', 'done');
+    return;
+  }
+  state.locked[uid] = true;
+  updateAlert(id, 'Account locked by analyst. Further sign-ins are rejected before scoring.', 'crit');
+  var card = document.getElementById(id);
+  var unlock = document.createElement('button');
+  unlock.className = 'btn-line mt-2';
+  unlock.textContent = 'Unlock ' + u.login;
+  unlock.onclick = function(){ state.locked[uid] = false; updateAlert(id, 'Account unlocked by analyst. Closed.', 'done'); unlock.remove(); };
+  card.appendChild(unlock);
+  pushFeed({ ts: 'secops', who: 'lock ' + u.login, score: null, decision: 'locked', mine: true });
+  if (state.user === uid && (state.screen === 'home' || state.screen === 'mfa')){ state.screen = 'kicked'; renderBrowser(); }
+}
+
+/* ───────────────────────── baseline chart ───────────────────────── */
+var lastAssess = null;
+function drawChart(a){
+  if (a !== undefined) lastAssess = a;
+  var u = USERS[state.user], b = u.base;
+  document.getElementById('chart-who').textContent = u.login + ', ' + b.total + ' logins';
+  var cv = document.getElementById('baseline-chart'), dpr = window.devicePixelRatio || 1;
+  var W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  var cText = cssVar('--text'), cFaint = cssVar('--faint'), cLine = cssVar('--line'), cLine2 = cssVar('--line2');
+  var padL = 30, padR = 10, padT = 14, padB = 22, cw = W - padL - padR, ch = H - padT - padB;
+  var max = Math.max.apply(null, b.hours) || 1;
+  ctx.font = '10px ' + cssVar('--mono'); ctx.textAlign = 'right'; ctx.lineWidth = 1;
+  [0, 0.5, 1].forEach(function(f){
+    var y = Math.round(padT + ch - f * ch) + 0.5;
+    ctx.strokeStyle = f === 0 ? cLine : cLine2; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillStyle = cFaint; ctx.fillText(Math.round(max * f), padL - 6, y + 3);
+  });
+  var bw = cw / 24, curH = lastAssess ? Math.floor(state.min / 60) : -1;
+  var attemptCol = lastAssess ? cssVar('--' + level(lastAssess.score)) : cText;
+  for (var h = 0; h < 24; h++){
+    var v = b.hours[h], bh = (v / max) * ch, x = padL + h * bw + 2, y = padT + ch - bh;
+    var typical = v / b.total >= 0.03;
+    ctx.globalAlpha = h === curH ? 1 : typical ? 0.55 : 0.2;
+    ctx.fillStyle = h === curH ? attemptCol : cText;
+    ctx.fillRect(x, y, bw - 4, Math.max(bh, v > 0 ? 1 : 0));
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'center'; ctx.fillStyle = cFaint;
+  for (var k = 0; k <= 24; k += 3) ctx.fillText(pad(k % 24), padL + k * bw, H - 6);
+  if (lastAssess){
+    var mx = Math.round(padL + (state.min / 60) * bw) + 0.5;
+    ctx.strokeStyle = attemptCol; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(mx, padT - 6); ctx.lineTo(mx, padT + ch); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = attemptCol;
+    var label = fmtMin(state.min), tw = ctx.measureText(label).width;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, mx + 5 + tw > W - padR ? mx - 5 - tw : mx + 5, padT + 4);
+  }
+}
+window.addEventListener('resize', function(){ drawChart(); });
+
+/* ───────────────────────── background traffic ───────────────────────── */
+var AMBIENT = ['piotr.zielinski', 'kasia.mazur', 'j.lewandowski', 'marta.wojcik', 'ola.krawczyk', 'bartek.dudek', 'ewa.szymanska', 'nina.kaczmarek'];
+var ambientTimer = null;
+function ambientTick(){
+  var who = AMBIENT[Math.floor(Math.random() * AMBIENT.length)];
+  var wd = 1 + Math.floor(Math.random() * 5);
+  var min = Math.floor(7.5 * 60 + Math.random() * 10 * 60);
+  var r = Math.random(), score = 0, decision = 'allow';
+  if (r < 0.15){ score = 15; } else if (r < 0.2){ score = 35; decision = 'stepup'; }
+  state.stats.total++; state.stats[decision]++; renderStats();
+  pushFeed({ ts: DAY_NAMES[wd] + ' ' + fmtMin(min), who: who, score: score, decision: decision });
+}
+function setAmbient(on){
+  if (ambientTimer){ clearInterval(ambientTimer); ambientTimer = null; }
+  if (on) ambientTimer = setInterval(ambientTick, 3200);
+}
+document.getElementById('ambient-toggle').addEventListener('change', function(e){ setAmbient(e.target.checked); });
+
+/* ───────────────────────── init ───────────────────────── */
+renderPicker(); renderDays(); renderLoc(); renderClock(); renderBrowser();
+for (var i = 0; i < 6; i++) ambientTick();
+drawChart(null);
+setAmbient(true);
+</script>
+<script src="shared/nav.js"></script>
+</body>
+</html>
