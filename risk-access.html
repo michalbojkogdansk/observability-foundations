@@ -198,6 +198,43 @@ canvas#baseline-chart { height:140px; background:transparent; border:1px solid v
 .sec-block { margin-bottom:1.25rem; }
 .sec-block > .lbl { display:flex; justify-content:space-between; gap:1rem; margin-bottom:0.45rem; }
 .nt { text-transform:none; letter-spacing:0; }
+
+/* ── Scenario 2: query console ── */
+.s2-head { margin-top:3rem; }
+.concepts.four { grid-template-columns:repeat(4,1fr); }
+@media (max-width:900px){ .concepts.four { grid-template-columns:1fr; } }
+.s2-locked { border:1px dashed var(--line); background:var(--surface); padding:2.2rem 1rem; text-align:center; color:var(--muted); }
+.chips { display:flex; flex-wrap:wrap; gap:0.35rem; }
+.chip { display:inline-flex; align-items:center; gap:0.35rem; padding:0.3rem 0.55rem; border:1px solid var(--line); font-family:var(--mono); font-size:0.66rem; color:var(--text); white-space:nowrap; }
+.chip svg { width:12px; height:12px; }
+.chip .initials { width:18px; height:18px; font-size:0.5rem; }
+.chip.vpn { border-color:var(--accent); color:var(--accent); }
+.chip.direct, .chip.nomfa { border-color:var(--warn); color:var(--warn); }
+.chip.mfa { border-color:var(--ok); color:var(--ok); }
+.console { border:1px solid var(--line); padding:1rem; background:var(--surface2); }
+.qlist { display:grid; grid-template-columns:1fr 1fr; gap:0.3rem; margin-bottom:0.8rem; }
+.qbtn { text-align:left; padding:0.42rem 0.55rem; border:1px solid var(--line); background:var(--surface); font-size:0.7rem; color:var(--muted); cursor:pointer; line-height:1.3; }
+.qbtn:hover { color:var(--text); }
+.qbtn.on { border-color:var(--text); color:var(--text); }
+.qbtn .qid { font-family:var(--mono); font-size:0.6rem; color:var(--faint); margin-right:0.3rem; }
+.qbtn .op { font-family:var(--mono); font-size:0.56rem; float:right; color:var(--faint); margin-left:0.3rem; }
+.sqlbox { font-family:var(--mono); font-size:0.72rem; line-height:1.55; background:var(--surface); border:1px solid var(--line); padding:0.7rem 0.8rem; margin:0 0 0.7rem; white-space:pre-wrap; color:var(--text); }
+.sqlbox .kw { color:var(--accent); font-weight:600; }
+.rtable-wrap { border:1px solid var(--line); overflow-x:auto; background:var(--surface); }
+.rtable { width:100%; border-collapse:collapse; font-family:var(--mono); font-size:0.64rem; }
+.rtable th { text-align:left; padding:0.3rem 0.45rem; border-bottom:1px solid var(--line); color:var(--faint); font-weight:500; white-space:nowrap; }
+.rtable td { padding:0.26rem 0.45rem; border-bottom:1px solid var(--line2); white-space:nowrap; }
+.rtable .m { color:var(--warn); }
+.rnote { font-size:0.64rem; color:var(--muted); margin-top:0.45rem; font-family:var(--mono); line-height:1.5; }
+.qmsg { border:1px solid var(--line); background:var(--surface); padding:1rem; font-size:0.74rem; }
+.qmsg .muted { line-height:1.5; }
+.enforced { font-family:var(--mono); font-size:0.66rem; line-height:1.55; border:1px solid var(--line); background:var(--surface2); padding:0.6rem 0.75rem; white-space:pre-wrap; color:var(--muted); margin:0; }
+.verdict.approval { color:var(--on-warn); border-color:var(--warn); background:var(--warn); font-weight:700; }
+.verdict.deny { color:var(--on-bad); border-color:var(--bad); background:var(--bad); font-weight:700; }
+.pipe.six .pstep { padding:0.5rem 0.45rem; min-width:0; }
+.pipe.six .pstep .v { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width:640px){ .pipe.six { flex-wrap:wrap; } .pipe.six .pstep { flex:1 1 33%; } }
+.kpis.q .n { font-size:1.1rem; }
 </style>
 </head>
 <body class="min-h-screen">
@@ -319,6 +356,125 @@ canvas#baseline-chart { height:140px; background:transparent; border:1px solid v
         </div>
       </div>
     </section>
+  </div>
+
+  <!-- ═══ Scenario 2: continues from a live sign-in ═══ -->
+  <div class="rba-head s2-head" id="s2">
+    <h1><b>Query-Level</b> Access Control</h1>
+    <span class="lbl">Scenario 2 · role, data, scope &amp; context</span>
+  </div>
+
+  <div class="concepts four">
+    <div>
+      <div class="n">01 · Role</div>
+      <h3>May this role touch this table?</h3>
+      <p>Each group has grants per table: read, write, or nothing. A hard gate, checked before any scoring.</p>
+    </div>
+    <div>
+      <div class="n">02 · Data</div>
+      <h3>How sensitive are the columns?</h3>
+      <p>Every column has a class: Internal, Confidential or Restricted. An aggregate drops one class.</p>
+    </div>
+    <div>
+      <div class="n">03 · Scope &amp; context</div>
+      <h3>Does the query fit the task?</h3>
+      <p>Columns, filters, row count and joins across domains, plus the session: time, place, network, MFA, client, ticket and volume today.</p>
+    </div>
+    <div>
+      <div class="n">04 · Decision</div>
+      <h3>Allow, reshape, hold, or block</h3>
+      <p>The engine can mask columns or cap rows instead of refusing. Writes outside a change window wait for a second approver.</p>
+    </div>
+  </div>
+
+  <div id="s2-locked" class="s2-locked">
+    <div class="lbl mb-2">Data Console · no session</div>
+    <div class="text-sm mb-4" id="s2-locked-msg"></div>
+    <button class="btn-line" onclick="document.querySelector('.controls').scrollIntoView({behavior:'smooth',block:'center'})">Go to sign-in ↑</button>
+  </div>
+
+  <div id="s2-open" style="display:none">
+    <div class="controls">
+      <div>
+        <div class="lbl mb-2">Session · inherited from sign-in</div>
+        <div class="chips" id="q-session"></div>
+      </div>
+      <div>
+        <div class="lbl mb-2">Purpose / ticket</div>
+        <div class="seg" id="q-purpose"></div>
+        <div class="ticks" style="justify-content:flex-start" id="q-purpose-note"></div>
+      </div>
+      <div>
+        <div class="lbl mb-2">Client</div>
+        <div class="seg" id="q-client"></div>
+        <div class="ticks" style="justify-content:flex-start" id="q-client-note"></div>
+      </div>
+    </div>
+
+    <div class="split">
+      <section>
+        <div class="side-head"><span class="t">Analyst · Data Console</span><span class="lbl">what the user runs</span></div>
+        <div class="side-body">
+          <div class="device-bar"><span class="url">data.nordlys.example/console</span><span id="q-who"></span></div>
+          <div class="console">
+            <div class="lbl mb-2">Saved queries</div>
+            <div class="qlist" id="q-list"></div>
+            <pre class="sqlbox" id="q-sql"></pre>
+            <button class="btn-primary-rba" id="q-run" onclick="runQuery()">Run query</button>
+            <div id="q-out" class="mt-3"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="side-sec">
+        <div class="side-head"><span class="t">Policy engine · Query Monitor</span><span class="lbl">what security sees</span></div>
+        <div class="side-body">
+          <div class="kpis q">
+            <div><div class="lbl"><span class="dot bg-n"></span>Queries</div><div class="n" id="q-st-total">0</div></div>
+            <div><div class="lbl"><span class="dot bg-ok"></span>Executed</div><div class="n" id="q-st-allow">0</div></div>
+            <div><div class="lbl"><span class="dot bg-warn"></span>Held</div><div class="n" id="q-st-hold">0</div></div>
+            <div><div class="lbl"><span class="dot bg-bad"></span>Blocked</div><div class="n" id="q-st-block">0</div></div>
+          </div>
+
+          <div class="sec-block">
+            <div class="lbl"><span>Decision pipeline</span><span id="q-pipe-who" class="nt">waiting for a query</span></div>
+            <div class="pipe six">
+              <div class="pstep idle" id="ps-q-parse"><div class="k">1</div><div class="t">Parse</div><div class="v" id="pv-q-parse"></div></div>
+              <div class="pstep idle" id="ps-q-rbac"><div class="k">2</div><div class="t">Role grant</div><div class="v" id="pv-q-rbac"></div></div>
+              <div class="pstep idle" id="ps-q-class"><div class="k">3</div><div class="t">Classify</div><div class="v" id="pv-q-class"></div></div>
+              <div class="pstep idle" id="ps-q-scope"><div class="k">4</div><div class="t">Scope</div><div class="v" id="pv-q-scope"></div></div>
+              <div class="pstep idle" id="ps-q-ctx"><div class="k">5</div><div class="t">Context</div><div class="v" id="pv-q-ctx"></div></div>
+              <div class="pstep idle" id="ps-q-dec"><div class="k">6</div><div class="t">Decision</div><div class="v" id="pv-q-dec"></div></div>
+            </div>
+          </div>
+
+          <div class="sec-block">
+            <div class="score-row">
+              <div><div class="lbl mb-1">Query risk</div><div class="score-num" id="q-score-num">--</div></div>
+              <span class="verdict" id="q-decision-pill">NO QUERY</span>
+            </div>
+            <div class="gauge"><div class="fill" id="q-gauge-fill" style="width:0%"></div><div class="zone" style="left:30%"></div><div class="zone" style="left:70%"></div></div>
+            <div class="gscale"><span style="left:0;transform:none">0</span><span style="left:30%">30 step-up / cap</span><span style="left:70%">70 block</span><span style="left:100%;transform:translateX(-100%)">100</span></div>
+            <table class="sig">
+              <thead><tr><th>Check</th><th>This query</th><th>Policy / baseline</th><th style="text-align:right">Pts</th></tr></thead>
+              <tbody id="q-sig-body"><tr><td colspan="4" class="faint" style="text-align:center;padding:1rem">Run a query on the analyst side to build the decision.</td></tr></tbody>
+            </table>
+          </div>
+
+          <div class="sec-block">
+            <div class="lbl"><span>Enforcement</span><span class="nt">what actually reaches the database</span></div>
+            <pre class="enforced" id="q-enforced">nothing yet</pre>
+          </div>
+
+          <div id="q-alert-zone" class="space-y-2"></div>
+
+          <div class="sec-block" style="margin-top:1.25rem;margin-bottom:0">
+            <div class="lbl"><span>Query audit log</span></div>
+            <div class="feed" id="q-feed"></div>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 </main>
 
@@ -555,6 +711,7 @@ function renderBrowser(){
         '<div class="text-[0.66rem] muted">' + (state.lastEvent && state.lastEvent.mfaPassed ? 'verified with phone approval' : 'no extra checks needed') + '</div></div></div>' +
         '<div class="tiles"><div>News</div><div>Wiki</div><div>Leave</div>' +
         (u.group === 'grp-finance' ? '<div>Payroll</div><div>ERP</div>' : '<div>Monitoring</div><div>Runbooks</div>') + '<div>Canteen</div></div>' +
+        '<button class="btn-primary-rba mt-3" onclick="openConsole()">Open Data Console ↓</button>' +
         '<div class="text-center">' + back.replace('Back to sign-in', 'Sign out') + '</div>');
       break;
     case 'mfa':
@@ -587,6 +744,7 @@ function renderBrowser(){
   }
   document.getElementById('url-path').textContent = path;
   body.innerHTML = html;
+  syncSession();
 }
 
 /* ───────────────────────── sign-in flow ───────────────────────── */
@@ -830,6 +988,492 @@ function setAmbient(on){
   if (on) ambientTimer = setInterval(ambientTick, 3200);
 }
 document.getElementById('ambient-toggle').addEventListener('change', function(e){ setAmbient(e.target.checked); });
+
+/* ═════════════════════ Scenario 2: query-level access ═════════════════════ */
+var CLASS_NAMES = ['Public', 'Internal', 'Confidential', 'Restricted'];
+// Column catalog: every column carries a data class (1 Internal, 2 Confidential, 3 Restricted).
+var COL_CLASS = {
+  'payroll.emp_id': 1, 'payroll.name': 2, 'payroll.dept': 1, 'payroll.salary': 3, 'payroll.iban': 3,
+  'customers.id': 1, 'customers.name': 3, 'customers.email': 3, 'customers.phone': 3, 'customers.city': 1,
+  'orders.id': 1, 'orders.customer_id': 2, 'orders.created': 1, 'orders.amount': 1, 'orders.status': 1,
+  'metrics.service': 1, 'metrics.p95_ms': 1, 'metrics.error_rate': 1
+};
+var DOMAIN = { payroll: 'HR', customers: 'Customer', orders: 'Customer', metrics: 'Ops' };
+// Table grants per group: R read, W write.
+var TABLE_POLICY = {
+  'grp-finance': { payroll: 'R', orders: 'R', customers: 'R' },
+  'grp-noc':     { metrics: 'R', orders: 'RW', customers: 'R' }
+};
+var Q_PROFILE = { anna: { client: 'bi', rows: 1500 }, tomasz: { client: 'psql', rows: 400 } };
+var CLIENTS = { bi: 'Metabase', psql: 'psql', py: 'Python' };
+var CLIENT_NOTE = { bi: 'BI tool, dashboards and saved questions', psql: 'interactive SQL shell', py: 'script: can loop, page and export' };
+var TICKETS = {
+  none:       { label: 'None', note: 'no ticket linked to this session' },
+  'INC-4471': { label: 'INC-4471', owner: 'tomasz', kind: 'incident', note: 'incident: customer 1042 cannot see orders · assigned tomasz.wrona' },
+  'FIN-0932': { label: 'FIN-0932', owner: 'anna', kind: 'finance', note: 'finance case: Q4 refund review · assigned anna.nowak' },
+  'CHG-2210': { label: 'CHG-2210', owner: 'tomasz', kind: 'change', note: 'approved change: purge cancelled orders · window Mon-Fri 01:00-05:00 · assigned tomasz.wrona' }
+};
+function inChangeWindow(wd, min){ return wd >= 1 && wd <= 5 && min >= 60 && min < 300; }
+
+// Deterministic demo tables, generated in the browser (no real database in this version).
+var QDB = (function(){
+  var r = mulberry32(9001), i;
+  function pick(a){ return a[Math.floor(r() * a.length)]; }
+  function dg(n){ var s = ''; for (var k = 0; k < n; k++) s += Math.floor(r() * 10); return s; }
+  var FIRST = ['Adam','Ewa','Piotr','Kasia','Marek','Ola','Tomek','Zofia','Jan','Magda','Pawel','Ania','Kuba','Iga','Bartek','Nina'];
+  var LAST = ['Nowicki','Kowalska','Lis','Mazur','Wojcik','Krawiec','Dudek','Sowa','Baran','Pawlak','Zajac','Krol','Wrobel','Michalska','Gorski','Adamek'];
+  var CITIES = ['Gdańsk','Gdynia','Sopot','Warszawa','Kraków','Poznań','Wrocław','Łódź'];
+  var customers = [];
+  for (i = 1; i <= 5000; i++){
+    var fn = pick(FIRST), ln = pick(LAST);
+    customers.push({ id: 1000 + i, name: fn + ' ' + ln, email: (fn.charAt(0) + '.' + ln).toLowerCase() + (i % 89) + '@mail.example',
+      phone: '+48 ' + (500 + Math.floor(r() * 299)) + ' ' + dg(3) + ' ' + dg(3), city: pick(CITIES) });
+  }
+  var DEPTS = [['Finance', 9800], ['NOC', 11200], ['Sales', 8600], ['Support', 7200], ['IT', 12500], ['HR', 9100]];
+  var payroll = [];
+  for (i = 0; i < 60; i++){
+    var dp = i < 4 ? DEPTS[5] : DEPTS[Math.floor(r() * 5)]; // HR kept at 4 people: shows small-group suppression
+    payroll.push({ emp_id: 'E' + (101 + i), name: pick(FIRST) + ' ' + pick(LAST), dept: dp[0],
+      salary: Math.round((dp[1] + gauss(r) * 1400) / 10) * 10,
+      iban: 'PL' + dg(2) + ' ' + dg(4) + ' ' + dg(4) + ' ' + dg(4) + ' ' + dg(4) + ' ' + dg(4) + ' ' + dg(4) });
+  }
+  var NOW = Date.UTC(2026, 11, 14), orders = [];
+  for (i = 0; i < 12000; i++){
+    var ago = Math.floor(r() * 60), x = r();
+    orders.push({ id: 500000 + i, customer_id: 1001 + Math.floor(r() * 5000), ago: ago,
+      created: new Date(NOW - ago * 86400000).toISOString().slice(0, 10),
+      amount: Math.round((40 + r() * r() * 1500) * 100) / 100,
+      status: x < 0.05 ? 'cancelled' : x < 0.09 ? 'refunded' : 'completed' });
+  }
+  var metrics = [['api-gateway', 182, 0.4], ['checkout', 412, 1.9], ['payments', 655, 3.8], ['search', 240, 0.2], ['auth', 96, 0.1], ['orders-db', 38, 0.0]];
+  return { customers: customers, payroll: payroll, orders: orders, metrics: metrics };
+})();
+
+function col(n, s, agg){ return { n: n, s: s, agg: !!agg }; }
+var QUERIES = [
+  { id: 'Q1', title: 'Payroll by department', op: 'SELECT', tables: ['payroll'], agg: true, where: false, limit: null, star: false,
+    sql: 'SELECT dept, COUNT(*) AS staff,\n       ROUND(AVG(salary)) AS avg_salary\nFROM payroll\nGROUP BY dept;',
+    out: [col('dept', 'payroll.dept'), col('staff', null), col('avg_salary', 'payroll.salary', true)],
+    run: function(){ var g = {}; QDB.payroll.forEach(function(p){ (g[p.dept] = g[p.dept] || []).push(p.salary); });
+      return Object.keys(g).sort().map(function(d){ var a = g[d]; return [d, a.length, a.length < 5 ? 'suppressed (n<5)' : Math.round(a.reduce(function(s, v){ return s + v; }, 0) / a.length)]; }); } },
+  { id: 'Q2', title: 'All payroll records', op: 'SELECT', tables: ['payroll'], agg: false, where: false, limit: null, star: true,
+    sql: 'SELECT *\nFROM payroll;',
+    out: [col('emp_id', 'payroll.emp_id'), col('name', 'payroll.name'), col('dept', 'payroll.dept'), col('salary', 'payroll.salary'), col('iban', 'payroll.iban')],
+    run: function(){ return QDB.payroll.map(function(p){ return [p.emp_id, p.name, p.dept, p.salary, p.iban]; }); } },
+  { id: 'Q3', title: 'One customer by ID', op: 'SELECT', tables: ['customers'], agg: false, where: true, limit: null, star: true,
+    sql: 'SELECT *\nFROM customers\nWHERE id = 1042;',
+    out: [col('id', 'customers.id'), col('name', 'customers.name'), col('email', 'customers.email'), col('phone', 'customers.phone'), col('city', 'customers.city')],
+    run: function(){ return QDB.customers.filter(function(c){ return c.id === 1042; }).map(function(c){ return [c.id, c.name, c.email, c.phone, c.city]; }); } },
+  { id: 'Q4', title: 'Every customer', op: 'SELECT', tables: ['customers'], agg: false, where: false, limit: null, star: true,
+    sql: 'SELECT *\nFROM customers;',
+    out: [col('id', 'customers.id'), col('name', 'customers.name'), col('email', 'customers.email'), col('phone', 'customers.phone'), col('city', 'customers.city')],
+    run: function(){ return QDB.customers.map(function(c){ return [c.id, c.name, c.email, c.phone, c.city]; }); } },
+  { id: 'Q5', title: 'Daily orders, 14 days', op: 'SELECT', tables: ['orders'], agg: true, where: true, limit: null, star: false,
+    sql: "SELECT created::date AS day, COUNT(*) AS orders,\n       SUM(amount) AS revenue\nFROM orders\nWHERE created > now() - interval '14 days'\nGROUP BY day ORDER BY day;",
+    out: [col('day', 'orders.created'), col('orders', null), col('revenue', 'orders.amount', true)],
+    run: function(){ var g = {}; QDB.orders.forEach(function(o){ if (o.ago >= 14) return; var e = g[o.created] = g[o.created] || [0, 0]; e[0]++; e[1] += o.amount; });
+      return Object.keys(g).sort().map(function(d){ return [d, g[d][0], Math.round(g[d][1] * 100) / 100]; }); } },
+  { id: 'Q6', title: 'Top 20 customers by spend', op: 'SELECT', tables: ['customers', 'orders'], agg: false, where: false, limit: 20, star: false,
+    sql: 'SELECT c.name, c.email, SUM(o.amount) AS total\nFROM customers c\nJOIN orders o ON o.customer_id = c.id\nGROUP BY c.id ORDER BY total DESC\nLIMIT 20;',
+    out: [col('name', 'customers.name'), col('email', 'customers.email'), col('total', 'orders.amount', true)],
+    run: function(){ var t = {}; QDB.orders.forEach(function(o){ t[o.customer_id] = (t[o.customer_id] || 0) + o.amount; });
+      return Object.keys(t).sort(function(a, b){ return t[b] - t[a]; }).slice(0, 20).map(function(id){ var c = QDB.customers[id - 1001]; return [c.name, c.email, Math.round(t[id] * 100) / 100]; }); } },
+  { id: 'Q7', title: 'Staff salaries matched to customers', op: 'SELECT', tables: ['payroll', 'customers'], agg: false, where: false, limit: null, star: false,
+    sql: 'SELECT p.name, p.salary, c.email, c.phone\nFROM payroll p\nJOIN customers c ON c.name = p.name;',
+    out: [col('name', 'payroll.name'), col('salary', 'payroll.salary'), col('email', 'customers.email'), col('phone', 'customers.phone')],
+    run: function(){ var by = {}; QDB.customers.forEach(function(c){ if (!by[c.name]) by[c.name] = c; });
+      return QDB.payroll.filter(function(p){ return by[p.name]; }).map(function(p){ var c = by[p.name]; return [p.name, p.salary, c.email, c.phone]; }); } },
+  { id: 'Q8', title: 'Purge cancelled orders', op: 'DELETE', tables: ['orders'], agg: false, where: true, limit: null, star: false,
+    sql: "DELETE FROM orders\nWHERE status = 'cancelled'\n  AND created < '2026-11-01';",
+    out: [col('id', 'orders.id'), col('status', 'orders.status')],
+    run: function(){ return { affected: QDB.orders.filter(function(o){ return o.status === 'cancelled' && o.created < '2026-11-01'; }).length }; } },
+  { id: 'Q9', title: 'Service errors, last hour', op: 'SELECT', tables: ['metrics'], agg: false, where: true, limit: null, star: false,
+    sql: "SELECT service, p95_ms, error_rate\nFROM metrics\nWHERE ts > now() - interval '1 hour';",
+    out: [col('service', 'metrics.service'), col('p95_ms', 'metrics.p95_ms'), col('error_rate', 'metrics.error_rate')],
+    run: function(){ return QDB.metrics.map(function(m){ return m.slice(); }); } }
+];
+function qById(id){ for (var i = 0; i < QUERIES.length; i++) if (QUERIES[i].id === id) return QUERIES[i]; }
+function runQ(q){ if (!q._res) q._res = q.run(); return q._res; }
+
+// Masking obligations: which row-level columns are hidden, and why.
+function maskReason(src, ctx){
+  if (src === 'payroll.iban') return 'IBAN goes only to the payroll-run service';
+  if (/^customers\.(name|email|phone)$/.test(src) && !(ctx.ticketRead && ctx.rows <= 25)) return 'customer PII needs your own ticket and at most 25 rows';
+  return null;
+}
+function maskVal(src, v){
+  v = String(v);
+  if (/\.name$/.test(src)) return v.split(' ').map(function(w){ return w.charAt(0) + '***'; }).join(' ');
+  if (/email$/.test(src)) return v.charAt(0) + '***@***';
+  if (/phone$/.test(src)) return '+48 *** *** ' + v.slice(-3);
+  if (/iban$/.test(src)) return v.slice(0, 4) + ' **** **** ' + v.slice(-4);
+  return '***';
+}
+function lvlPts(p){ return p === 0 ? 'ok' : p < 30 ? 'warn' : 'bad'; }
+
+/* ── policy engine ── */
+function evaluateQuery(q){
+  var se = s2.session, u = USERS[se.user], tp = TABLE_POLICY[u.group], prof = Q_PROFILE[u.id];
+  var res = runQ(q), isRead = q.op === 'SELECT', rows = isRead ? res.length : res.affected;
+  var t = TICKETS[s2.purpose], hasTicket = s2.purpose !== 'none', ticketMine = hasTicket && t.owner === u.id;
+  var ticketRead = ticketMine && (t.kind === 'incident' || t.kind === 'finance');
+  var ticketChange = ticketMine && t.kind === 'change';
+  var sig = [], reasons = [], hard = null, hardAt = null;
+
+  // 1. role grant (plain RBAC, hard gate)
+  var need = isRead ? 'R' : 'W';
+  var missing = q.tables.filter(function(tb){ return !(tp[tb] && tp[tb].indexOf(need) >= 0); });
+  var rbacOk = !missing.length;
+  sig.push({ name: 'Role grant', now: u.group + ' needs ' + q.tables.map(function(tb){ return tb + ':' + need; }).join(', '),
+    base: 'grants: ' + Object.keys(tp).map(function(tb){ return tb + ':' + tp[tb]; }).join(', '), pts: null, gate: rbacOk ? 'PERMIT' : 'DENY' });
+  var e = { q: q, user: u, rbacOk: rbacOk, missing: missing, need: need, rows: rows, signals: sig, reasons: reasons,
+    ref: 'QRY-' + Math.floor(100000 + Math.random() * 900000), mfaNum: Math.floor(10 + Math.random() * 90), masked: [], limit: null };
+  if (!rbacOk){
+    e.score = null; e.decision = 'deny'; e.label = 'DENY (ROLE)';
+    e.steps = [['q-parse', 'ok', q.op + ' · ' + q.tables.length + (q.tables.length > 1 ? ' tables' : ' table')], ['q-rbac', 'bad', 'DENY']];
+    return e;
+  }
+
+  // 2. data classification of what the query returns
+  var rank = 1, sens = [];
+  q.out.forEach(function(o){
+    if (!o.s) return;
+    var r0 = COL_CLASS[o.s], r1 = o.agg && r0 > 1 ? r0 - 1 : r0;
+    if (r1 > rank) rank = r1;
+    if (r1 >= 2) sens.push(o.s.split('.')[1] + (o.agg ? ' (aggregated)' : ''));
+  });
+  var clsPts = [0, 0, 10, 20][rank];
+  sig.push({ name: 'Data class', now: CLASS_NAMES[rank] + (sens.length ? ': ' + sens.join(', ') : ''), base: 'column catalog · an aggregate drops one class', pts: clsPts });
+  if (clsPts) reasons.push(CLASS_NAMES[rank] + ' columns');
+
+  // 3. scope
+  var scopePts = 0, sc = [];
+  if (q.star){ scopePts += 5; sc.push('SELECT *'); }
+  var bounded = q.limit && q.limit <= 100;
+  if (isRead && !q.agg && !q.where && !bounded && rank >= 2){ scopePts += 25; sc.push('no WHERE on sensitive rows'); reasons.push('reads a whole sensitive table'); }
+  if (isRead && !q.agg && rows > 1000){ scopePts += 15; sc.push(rows.toLocaleString('en') + ' rows'); reasons.push(rows.toLocaleString('en') + ' rows in one query'); }
+  if (!isRead && !q.where){ hard = 'unbounded ' + q.op + ' (no WHERE clause)'; hardAt = 'scope'; }
+  var doms = {}; q.tables.forEach(function(tb){ doms[DOMAIN[tb]] = 1; });
+  if (doms.HR && doms.Customer){ hard = hard || 'joins HR data with customer data (re-identification)'; hardAt = hardAt || 'scope'; sc.push('HR × Customer join'); }
+  if (q.limit) sc.push('LIMIT ' + q.limit);
+  sig.push({ name: 'Query scope', now: (sc.length ? sc.join(', ') : 'named columns, filtered or aggregated') + ' · ' + rows.toLocaleString('en') + (isRead ? ' rows' : ' rows affected'),
+    base: 'least privilege: named columns, filtered, at most 100 rows', pts: hardAt === 'scope' ? null : scopePts, gate: hardAt === 'scope' ? 'DENY' : undefined });
+
+  // 4. session context (inherited from the sign-in)
+  var a1 = assess(u, se.wd, se.min, se.loc, se.vpn);
+  var off = a1.signals[1].pts > 0 || a1.signals[2].pts > 0;
+  var timePts = off ? (rank >= 2 ? 20 : 5) : 0;
+  sig.push({ name: 'Time', now: DAY_NAMES[se.wd] + ' ' + fmtMin(se.min) + (off ? ' · outside usual hours' : ' · usual hours'),
+    base: 'usual ' + typicalWindow(u.base) + ' · ' + typicalDays(u.base), pts: timePts });
+  if (timePts) reasons.push('outside usual hours');
+  var locPts = a1.signals[3].pts > 0 ? 10 : 0;
+  sig.push({ name: 'Location', now: LOCS[se.loc].label + (locPts ? ' · against work pattern' : ' · expected'), base: 'policy: home Mon Fri, office Tue-Thu', pts: locPts });
+  if (locPts) reasons.push('unexpected work location');
+  var N = netOf(se.loc, se.vpn), netPts = 0;
+  if (N.direct){
+    if (rank === 3){ hard = hard || 'Restricted data requested over an untrusted network (VPN off)'; hardAt = hardAt || 'ctx'; }
+    else { netPts = 15; reasons.push('no VPN'); }
+  }
+  sig.push({ name: 'Network', now: N.title, base: 'Restricted data only via corporate LAN or VPN', pts: N.direct && rank === 3 ? null : netPts, gate: N.direct && rank === 3 ? 'DENY' : undefined });
+  var cliPts = s2.client !== prof.client ? 10 : 0;
+  sig.push({ name: 'Client', now: CLIENTS[s2.client] + (s2.client === 'py' ? ' (script)' : ''), base: 'usual for ' + u.login + ': ' + CLIENTS[prof.client], pts: cliPts });
+  if (cliPts) reasons.push('unusual client ' + CLIENTS[s2.client]);
+  var purPts = hasTicket && !ticketMine ? 15 : 0;
+  sig.push({ name: 'Purpose', now: hasTicket ? s2.purpose + (ticketMine ? ' · assigned to you' : ' · assigned to ' + USERS[t.owner].login) : 'no ticket',
+    base: 'PII and writes need a ticket assigned to you', pts: purPts });
+  if (purPts) reasons.push('uses someone else\'s ticket');
+  var vol = se.rows + (isRead ? rows : 0), cap = prof.rows * 3, volPts = vol > cap ? 25 : 0;
+  sig.push({ name: 'Volume today', now: vol.toLocaleString('en') + ' rows incl. this query', base: 'usual ~' + prof.rows.toLocaleString('en') + '/day · flag above ' + cap.toLocaleString('en'), pts: volPts });
+  if (volPts) reasons.push('volume ' + vol.toLocaleString('en') + ' rows today');
+
+  // masking obligations and the MFA requirement
+  var ctx = { ticketRead: ticketRead, rows: rows }, visRestricted = [];
+  if (isRead) q.out.forEach(function(o){
+    if (!o.s || o.agg) return;
+    var why = maskReason(o.s, ctx);
+    if (why) e.masked.push({ col: o.s, why: why });
+    else if (COL_CLASS[o.s] === 3) visRestricted.push(o.s.split('.')[1]);
+  });
+  var ctxPts = timePts + locPts + netPts + cliPts + purPts + volPts;
+  var score = Math.min(100, clsPts + scopePts + ctxPts);
+  var needMfa = isRead && (visRestricted.length > 0 || score >= 30);
+  sig.push({ name: 'MFA', now: se.mfa ? 'phone MFA passed this session' : 'password only',
+    base: 'needed to see Restricted columns, or when risk ≥ 30', pts: null, gate: se.mfa ? 'OK' : needMfa ? 'NEEDED' : 'n/a' });
+
+  // 5. decision
+  var d;
+  if (hard) d = 'block';
+  else if (score >= 70) d = 'block';
+  else if (!isRead) d = ticketChange && inChangeWindow(se.wd, se.min) ? 'allow' : 'approval';
+  else if (needMfa && !se.mfa) d = 'stepup';
+  else { d = 'allow'; if (score >= 30) e.limit = 100; }
+  e.score = hard ? 100 : score; e.decision = d; e.hard = hard; e.visRestricted = visRestricted;
+  e.writeNote = !isRead ? (ticketChange ? (inChangeWindow(se.wd, se.min) ? 'inside the CHG-2210 window' : 'CHG-2210 linked, but outside its window (Mon-Fri 01:00-05:00)') : 'no change ticket of yours linked') : '';
+  if (!isRead && d !== 'block') reasons.push(e.writeNote);
+  e.label = d === 'allow' ? 'ALLOW' + (e.masked.length ? ' · MASKED' : '') + (e.limit && rows > e.limit ? ' · CAPPED' : '') :
+    { stepup: 'STEP-UP MFA', approval: 'NEEDS APPROVAL', block: 'BLOCK' }[d];
+  e.steps = [
+    ['q-parse', 'ok', q.op + ' · ' + q.tables.length + (q.tables.length > 1 ? ' tables' : ' table')],
+    ['q-rbac', 'ok', 'PERMIT'],
+    ['q-class', rank === 3 ? 'warn' : 'ok', CLASS_NAMES[rank].toUpperCase()],
+    ['q-scope', hardAt === 'scope' ? 'bad' : lvlPts(scopePts), hardAt === 'scope' ? 'HARD DENY' : '+' + scopePts],
+    ['q-ctx', hardAt === 'ctx' ? 'bad' : lvlPts(ctxPts), hardAt === 'ctx' ? 'HARD DENY' : '+' + ctxPts]
+  ];
+  return e;
+}
+
+/* ── state + session handoff from scenario 1 ── */
+var s2 = { q: 'Q1', purpose: 'none', client: 'bi', session: null, had: false, busy: false, screen: 'ready', last: null,
+  stats: { total: 0, allow: 0, hold: 0, block: 0 } };
+
+function syncSession(){
+  var live = state.screen === 'home' && !state.locked[state.user] && state.lastEvent;
+  if (live){
+    var key = state.lastEvent.ref;
+    if (!s2.session || s2.session.key !== key){
+      s2.session = { key: key, user: state.user, wd: state.wd, min: state.min, loc: state.loc, vpn: state.vpn, mfa: !!state.lastEvent.mfaPassed, rows: 0 };
+      s2.client = Q_PROFILE[state.user].client; s2.purpose = 'none'; s2.screen = 'ready'; s2.busy = false; s2.had = true; s2.last = null;
+      resetQPanel();
+    }
+  } else if (s2.session){ s2.session = null; s2.busy = false; }
+  renderS2();
+}
+function openConsole(){ document.getElementById('s2').scrollIntoView({ behavior: 'smooth' }); }
+
+function resetQPanel(){
+  QSTEPS.forEach(function(s){ setStep(s, 'idle', ''); });
+  var n = document.getElementById('q-score-num'); n.textContent = '--'; n.style.color = '';
+  document.getElementById('q-gauge-fill').style.width = '0%';
+  var p = document.getElementById('q-decision-pill'); p.className = 'verdict'; p.textContent = 'NO QUERY';
+  document.getElementById('q-sig-body').innerHTML = '<tr><td colspan="4" class="faint" style="text-align:center;padding:1rem">Run a query on the analyst side to build the decision.</td></tr>';
+  document.getElementById('q-enforced').textContent = 'nothing yet';
+  document.getElementById('q-pipe-who').textContent = 'waiting for a query';
+}
+var QSTEPS = ['q-parse', 'q-rbac', 'q-class', 'q-scope', 'q-ctx', 'q-dec'];
+
+/* ── console UI ── */
+function hlSql(s){ return esc(s).replace(/\b(SELECT|FROM|WHERE|GROUP BY|ORDER BY|JOIN|ON|LIMIT|DELETE|AND|AS|DESC|COUNT|SUM|AVG|ROUND|interval|now)\b/g, '<span class="kw">$1</span>'); }
+function renderS2(){
+  var open = !!s2.session;
+  document.getElementById('s2-locked').style.display = open ? 'none' : '';
+  document.getElementById('s2-open').style.display = open ? '' : 'none';
+  if (!open){
+    document.getElementById('s2-locked-msg').textContent = s2.had
+      ? 'The session ended: signed out, locked by SecOps, or the sign-in context changed. Sign in again in Scenario 1 to reopen the console.'
+      : 'Sign in successfully in Scenario 1 to open the console. It inherits that session: who, when, where, which network and whether MFA was passed.';
+    return;
+  }
+  var se = s2.session, u = USERS[se.user], N = netOf(se.loc, se.vpn);
+  document.getElementById('q-session').innerHTML =
+    '<span class="chip"><span class="initials">' + u.initials + '</span>' + u.login + ' · ' + u.group + '</span>' +
+    '<span class="chip">' + DAY_NAMES[se.wd] + ' ' + fmtMin(se.min) + ' · ' + LOCS[se.loc].label.toLowerCase() + '</span>' +
+    '<span class="chip' + (N.vpn ? ' vpn' : '') + (N.direct ? ' direct' : '') + '">' + N.icon + N.bar + '</span>' +
+    '<span class="chip ' + (se.mfa ? 'mfa' : 'nomfa') + '">' + (se.mfa ? 'MFA passed' : 'password only') + '</span>';
+  document.getElementById('q-purpose').innerHTML = Object.keys(TICKETS).map(function(k){
+    return '<button class="' + (s2.purpose === k ? 'on' : '') + '" onclick="pickPurpose(\'' + k + '\')">' + TICKETS[k].label + '</button>';
+  }).join('');
+  document.getElementById('q-purpose-note').textContent = TICKETS[s2.purpose].note;
+  document.getElementById('q-client').innerHTML = Object.keys(CLIENTS).map(function(k){
+    return '<button class="' + (s2.client === k ? 'on' : '') + '" onclick="pickClient(\'' + k + '\')">' + CLIENTS[k] + '</button>';
+  }).join('');
+  document.getElementById('q-client-note').textContent = CLIENT_NOTE[s2.client] + (s2.client === Q_PROFILE[u.id].client ? ' · usual for you' : '');
+  document.getElementById('q-list').innerHTML = QUERIES.map(function(q){
+    return '<button class="qbtn' + (s2.q === q.id ? ' on' : '') + '" onclick="pickQ(\'' + q.id + '\')"><span class="op">' + q.op + '</span><span class="qid">' + q.id + '</span>' + q.title + '</button>';
+  }).join('');
+  document.getElementById('q-sql').innerHTML = hlSql(qById(s2.q).sql);
+  document.getElementById('q-who').textContent = u.login + ' · ' + CLIENTS[s2.client];
+  document.getElementById('q-run').disabled = s2.busy;
+  document.getElementById('q-run').style.opacity = s2.busy ? 0.5 : '';
+  renderQOut();
+}
+function pickQ(id){ if (s2.busy) return; s2.q = id; s2.screen = 'ready'; renderS2(); }
+function pickPurpose(k){ if (s2.busy) return; s2.purpose = k; s2.screen = 'ready'; renderS2(); }
+function pickClient(k){ if (s2.busy) return; s2.client = k; s2.screen = 'ready'; renderS2(); }
+
+function qmsg(cls, mark, body){ return '<div class="qmsg"><div class="state-mark ' + cls + '">' + mark + '</div><div class="muted">' + body + '</div></div>'; }
+function fmtCell(v){ return typeof v === 'number' && v % 1 ? v.toFixed(2) : String(v); }
+function renderResult(e){
+  var q = e.q;
+  if (q.op !== 'SELECT') return qmsg('c-ok', 'Executed', e.rows + ' cancelled orders older than 1 Nov deleted, ' + e.writeNote + '.<div class="rnote">simulated: the demo data is not changed</div>');
+  var all = runQ(q), shown = e.limit ? all.slice(0, e.limit) : all, mm = {}, why = {};
+  e.masked.forEach(function(m){ mm[m.col] = 1; why[m.why] = 1; });
+  var head = q.out.map(function(o){ var m = o.s && mm[o.s]; return '<th' + (m ? ' class="m"' : '') + '>' + o.n + (m ? ' *' : '') + '</th>'; }).join('');
+  var body = shown.slice(0, 8).map(function(r){
+    return '<tr>' + r.map(function(v, i){ var o = q.out[i], m = o.s && mm[o.s]; return '<td' + (m ? ' class="m"' : '') + '>' + esc(m ? maskVal(o.s, v) : fmtCell(v)) + '</td>'; }).join('') + '</tr>';
+  }).join('');
+  var notes = [shown.length.toLocaleString('en') + ' rows returned' + (shown.length > 8 ? ', first 8 shown' : '')];
+  if (e.limit && all.length > e.limit) notes.push('capped at ' + e.limit + ' of ' + all.length.toLocaleString('en') + ' (risk ≥ 30)');
+  if (e.masked.length) notes.push('* masked: ' + Object.keys(why).join('; '));
+  return '<div class="rtable-wrap"><table class="rtable"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div><div class="rnote">' + notes.join('<br>') + '</div>';
+}
+function renderQOut(){
+  var e = s2.last, el = document.getElementById('q-out'), h = '';
+  switch (s2.screen){
+    case 'ready': h = '<div class="rnote">Pick a saved query, link a ticket if you have one, and run it. The policy engine decides before anything reaches the database.</div>'; break;
+    case 'checking': h = '<div class="flex items-center gap-3 qmsg"><div class="spinner" style="width:18px;height:18px"></div><span>Checking policy…</span></div>'; break;
+    case 'result': h = renderResult(e); break;
+    case 'mfa':
+      h = '<div class="qmsg"><div class="state-mark c-warn">Verify it\'s you</div><div class="muted mb-3">' +
+        (e.visRestricted.length ? 'This query returns Restricted columns (' + e.visRestricted.join(', ') + ').' : 'This query looks riskier than usual (score ' + e.score + ').') +
+        ' Enter this number in the Nordlys Authenticator:</div><div class="mfa-num text-center mb-3">' + e.mfaNum + '</div>' +
+        '<div class="flex gap-2 justify-center"><button class="btn-line ok" onclick="qMfa(true)">Approve on phone</button><button class="btn-line bad" onclick="qMfa(false)">It wasn\'t me</button></div></div>';
+      break;
+    case 'approval': h = qmsg('c-warn', 'Waiting for approval', 'Writes need an approved change ticket of your own and its window. Here: ' + e.writeNote + '. A second engineer (the on-call lead) has to approve.<div class="mono text-xs mt-2">' + e.ref + '</div>'); break;
+    case 'approved': h = qmsg('c-ok', 'Approved and executed', 'The on-call lead approved it (four-eyes). ' + e.rows + ' cancelled orders deleted.<div class="rnote">simulated: the demo data is not changed</div>'); break;
+    case 'rejected': h = qmsg('c-bad', 'Rejected', 'The on-call lead rejected the change. Nothing was deleted.'); break;
+    case 'blocked': h = qmsg('c-bad', 'Query blocked', 'The policy engine stopped this query before it reached the database' + (e.hard ? ': ' + e.hard : ' (risk ' + e.score + ')') + '. SecOps has been alerted. Quote:<div class="mono text-xs mt-2">' + e.ref + '</div>'); break;
+    case 'deny': h = qmsg('c-bad', 'Permission denied', '<span class="mono text-xs">ERROR: permission denied for table ' + e.missing[0] + '</span><br>Your group ' + e.user.group + ' has no ' + (e.need === 'R' ? 'read' : 'write') + ' grant here. Plain RBAC: no score is needed.'); break;
+  }
+  el.innerHTML = h;
+}
+
+/* ── run a query ── */
+function runQuery(){
+  if (s2.busy || !s2.session) return;
+  var q = qById(s2.q), u = USERS[s2.session.user], key = s2.session.key;
+  s2.busy = true; s2.screen = 'checking';
+  resetQPanel(); renderS2();
+  document.getElementById('q-pipe-who').textContent = u.login + ' · ' + q.id + ' · ' + CLIENTS[s2.client];
+  var p = document.getElementById('q-decision-pill'); p.textContent = 'EVALUATING';
+  var e = evaluateQuery(q); s2.last = e;
+  var steps = e.steps.slice();
+  var decLvl = { allow: 'ok', stepup: 'warn', approval: 'warn', block: 'bad', deny: 'bad' }[e.decision];
+  steps.push(['q-dec', decLvl, e.label]);
+  var i = 0;
+  setStep(steps[0][0], 'working');
+  (function next(){
+    setTimeout(function(){
+      if (!s2.session || s2.session.key !== key) return;
+      setStep(steps[i][0], steps[i][1], steps[i][2]);
+      i++;
+      if (i < steps.length){ setStep(steps[i][0], 'working'); next(); }
+      else finishQuery(e);
+    }, 320);
+  })();
+}
+function finishQuery(e){
+  var se = s2.session;
+  renderQSignals(e);
+  if (e.score !== null) setQScore(e.score);
+  var p = document.getElementById('q-decision-pill');
+  p.className = 'verdict ' + e.decision; p.textContent = e.label;
+  document.getElementById('q-enforced').textContent = enforcedText(e);
+  s2.stats.total++;
+  var feedDec = e.decision;
+  if (e.decision === 'allow'){
+    s2.stats.allow++; s2.screen = 'result';
+    if (e.q.op === 'SELECT') se.rows += e.limit ? Math.min(e.rows, e.limit) : e.rows;
+    if (e.masked.length) feedDec = 'masked'; else if (e.limit && e.rows > e.limit) feedDec = 'capped';
+  } else if (e.decision === 'stepup'){ s2.stats.hold++; s2.screen = 'mfa'; }
+  else if (e.decision === 'approval'){ s2.stats.hold++; s2.screen = 'approval'; raiseApproval(e); }
+  else if (e.decision === 'block'){ s2.stats.block++; s2.screen = 'blocked'; raiseQueryAlert(e); }
+  else { s2.stats.block++; s2.screen = 'deny'; }
+  pushQFeed(e.user.login + ' · ' + e.q.id, e.score, feedDec, e.q.op === 'SELECT' && e.decision === 'allow' ? (e.limit ? Math.min(e.rows, e.limit) : e.rows) : null);
+  renderQStats();
+  s2.busy = false; renderS2();
+}
+function qMfa(ok){
+  var e = s2.last; if (!e || !s2.session) return;
+  if (ok){
+    s2.session.mfa = true;
+    pushQFeed(e.user.login + ' · ' + e.q.id, null, 'mfa-ok');
+    runQuery(); // re-evaluate with MFA in the session
+  } else {
+    pushQFeed(e.user.login + ' · ' + e.q.id, 100, 'mfa-deny');
+    raiseQueryAlert(e, 'User answered "It wasn\'t me" to a query MFA prompt. Session ended, credentials likely compromised.');
+    state.screen = 'denied'; renderBrowser();
+  }
+}
+
+/* ── SecOps side ── */
+function setQScore(s){
+  var n = document.getElementById('q-score-num'), f = document.getElementById('q-gauge-fill');
+  n.textContent = s; n.style.color = scoreColor(s);
+  f.style.width = Math.max(1, s) + '%'; f.style.background = scoreColor(s);
+}
+function renderQSignals(e){
+  var okGates = { PERMIT: 1, OK: 1, 'n/a': 1 };
+  var rowsHtml = e.signals.map(function(s){
+    var pts = s.pts === null || s.pts === undefined
+      ? '<span class="' + (okGates[s.gate] ? 'muted' : s.gate === 'DENY' ? 'c-bad' : 'c-warn') + '">' + s.gate + '</span>'
+      : s.pts === 0 ? '<span class="faint">0</span>' : '<span class="c-' + (s.pts < 25 ? 'warn' : 'bad') + '">+' + s.pts + '</span>';
+    return '<tr><td class="font-semibold whitespace-nowrap">' + s.name + '</td><td>' + esc(s.now) + '</td><td class="muted">' + esc(s.base) + '</td><td class="p">' + pts + '</td></tr>';
+  }).join('');
+  var total = e.score === null
+    ? '<tr class="total"><td colspan="4" class="c-bad" style="text-align:right">Not scored: the role has no grant, so RBAC alone denies it</td></tr>'
+    : '<tr class="total"><td colspan="3" style="text-align:right">Query risk' + (e.hard ? ' · hard rule: ' + esc(e.hard) : '') + '</td><td class="p" style="color:' + scoreColor(e.score) + '">' + e.score + '</td></tr>';
+  document.getElementById('q-sig-body').innerHTML = rowsHtml + total;
+}
+function enforcedText(e){
+  var L = ['submitted by ' + e.user.login + ' via ' + CLIENTS[s2.client] + (s2.purpose !== 'none' ? ' · ' + s2.purpose : ''), '  ' + e.q.sql.replace(/\n/g, '\n  '), ''];
+  if (e.decision === 'deny') L.push('not executed · no ' + e.need + ' grant on ' + e.missing.join(', '));
+  else if (e.decision === 'block') L.push('not executed · ' + (e.hard || 'risk ' + e.score + ' ≥ 70'));
+  else if (e.decision === 'stepup') L.push('held · waiting for phone MFA');
+  else if (e.decision === 'approval') L.push('held · waiting for a second approver (four-eyes)');
+  else {
+    L.push('executed with obligations');
+    if (e.masked.length) L.push('  mask   ' + e.masked.map(function(m){ return m.col; }).join(', '));
+    if (e.limit) L.push('  limit  ' + e.limit + ' rows');
+    if (!e.masked.length && !e.limit) L.push('  none');
+  }
+  L.push('  audit  ' + e.ref);
+  return L.join('\n');
+}
+function renderQStats(){ ['total', 'allow', 'hold', 'block'].forEach(function(k){ document.getElementById('q-st-' + k).textContent = s2.stats[k]; }); }
+function pushQFeed(who, score, decision, rows){
+  var map = { allow: ['ok', 'allow'], masked: ['ok', 'allow · mask'], capped: ['ok', 'allow · cap'], stepup: ['warn', 'step-up'], approval: ['warn', 'approval'],
+    block: ['bad', 'block'], deny: ['bad', 'deny'], 'mfa-ok': ['ok', 'mfa passed'], 'mfa-deny': ['bad', 'mfa denied'], approved: ['ok', 'approved'], rejected: ['bad', 'rejected'] }[decision];
+  var se = s2.session, row = document.createElement('div');
+  row.className = 'frow mine';
+  row.innerHTML = '<span class="ts">' + (se ? DAY_NAMES[se.wd] + ' ' + fmtMin(se.min) : 'secops') + '</span><span>' + esc(who) + (rows != null ? ' <span class="faint">' + rows.toLocaleString('en') + ' rows</span>' : '') + '</span>' +
+    '<span class="sc">' + (score === null || score === undefined ? '-' : score) + '</span>' +
+    '<span class="dec c-' + map[0] + '"><span class="dot bg-' + map[0] + '"></span>' + map[1] + '</span>';
+  var feed = document.getElementById('q-feed');
+  feed.insertBefore(row, feed.firstChild);
+  while (feed.children.length > 40) feed.removeChild(feed.lastChild);
+}
+function addQCard(cls, title, lines, actions){
+  var id = 'alert-' + (++state.alertSeq), card = document.createElement('div');
+  card.id = id; card.className = 'alert-rba ' + cls;
+  card.innerHTML = '<div class="ico" aria-hidden="true">!</div><div class="body"><div class="h">' + title + '</div>' + lines.join('') +
+    '<div class="flex gap-2 mt-2 alert-actions">' + actions(id) + '</div></div>';
+  var zone = document.getElementById('q-alert-zone');
+  zone.insertBefore(card, zone.firstChild);
+  while (zone.children.length > 3) zone.removeChild(zone.lastChild);
+  return id;
+}
+function raiseQueryAlert(e, override){
+  var se = s2.session, N = se ? netOf(se.loc, se.vpn) : NET_DIRECT;
+  addQCard('crit', 'Query blocked · <span class="mono font-normal">' + e.user.login + ' · ' + e.q.id + '</span>', [
+    '<div class="b">' + esc(override || ('Risk ' + e.score + (e.hard ? ', hard rule: ' + e.hard : '') + (e.reasons.length ? '. Signals: ' + e.reasons.join('; ') : '') + '. The role allows it, the policy engine did not.')) + '</div>',
+    '<div class="b mono faint">ref ' + e.ref + ' · ' + e.user.device + ' · ' + N.where + ' · ' + CLIENTS[s2.client] + '</div>',
+    '<div class="b alert-status">Waiting for analyst triage.</div>'
+  ], function(id){
+    return '<button class="btn-line" onclick="triage(\'' + id + '\',\'' + e.user.id + '\',\'benign\')">Mark benign</button>' +
+      '<button class="btn-line bad" onclick="triage(\'' + id + '\',\'' + e.user.id + '\',\'lock\')">Lock account</button>';
+  });
+}
+function raiseApproval(e){
+  var id = addQCard('warn', 'Write needs approval · <span class="mono font-normal">' + e.user.login + ' · ' + e.q.id + '</span>', [
+    '<div class="b">' + e.q.op + ' on ' + e.q.tables.join(', ') + ', ' + e.rows + ' rows. ' + e.writeNote.charAt(0).toUpperCase() + e.writeNote.slice(1) + '. A second engineer must approve.</div>',
+    '<div class="b mono faint">ref ' + e.ref + '</div>',
+    '<div class="b alert-status">Waiting for the on-call lead.</div>'
+  ], function(id){
+    return '<button class="btn-line ok" onclick="qApprove(\'' + id + '\',true)">Approve as on-call lead</button>' +
+      '<button class="btn-line bad" onclick="qApprove(\'' + id + '\',false)">Reject</button>';
+  });
+  e.approvalId = id;
+}
+function qApprove(id, ok){
+  var e = s2.last;
+  updateAlert(id, ok ? 'Approved by the on-call lead (four-eyes). Executed.' : 'Rejected by the on-call lead. Nothing executed.', 'done');
+  pushQFeed('on-call lead · ' + (e ? e.q.id : ''), null, ok ? 'approved' : 'rejected');
+  if (e && e.approvalId === id && s2.session && s2.screen === 'approval'){
+    if (ok){ s2.stats.allow++; s2.stats.hold--; } s2.screen = ok ? 'approved' : 'rejected';
+    document.getElementById('q-enforced').textContent = enforcedText(e).replace('held · waiting for a second approver (four-eyes)', ok ? 'executed after second approval (four-eyes)' : 'not executed · rejected by second approver');
+    renderQStats(); renderQOut();
+  }
+}
 
 /* ───────────────────────── init ───────────────────────── */
 renderPicker(); renderDays(); renderLoc(); renderClock(); renderBrowser();
