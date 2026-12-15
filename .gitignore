@@ -1,0 +1,23 @@
+# Local-only folders: never published (lecture drafts, notes, reports)
+wyklad-final/
+research_notes/
+reports/
+
+# Local tooling
+.claude/
+
+# Secrets and credentials: always read from environment variables instead
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+.dev.vars
+.wrangler/
+
+# Python / Node build noise
+__pycache__/
+*.pyc
+.venv/
+node_modules/

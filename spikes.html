@@ -322,7 +322,7 @@ ORDER BY bucket DESC, metric_name;</pre>
               🔄 Poll for events
             </button>
             <button class="text-sm px-4 py-1.5 rounded-lg border font-medium transition hover:bg-red-50 dark:hover:bg-red-900/20" style="color:#ef4444;border-color:#fca5a5" onclick="clearEvents()">
-              🗑 Clear buffer
+              🗑 Clear feed
             </button>
           </div>
           <div id="feed-error" class="error-msg"></div>
@@ -656,14 +656,14 @@ async function triggerIncident() {
     var data = await safeFetch(API_BASE + '/spikes/trigger?incident=' + encodeURIComponent(selectedIncident), { method: 'POST' });
     var events = data.events || data.messages || [];
     var topic = data.topic || 'spike-events';
-    var partition = data.partition_id || data.broker || '';
+    var partition = '';
     var metaEl = document.getElementById('kafka-meta');
     metaEl.style.display = 'block';
     metaEl.style.background = 'rgba(99,102,241,.07)';
     metaEl.style.border = '1px solid #c7d2fe';
     metaEl.style.padding = '.5rem .75rem';
     metaEl.style.borderRadius = '.5rem';
-    var metaText = 'Published to <code style="color:#4f46e5">' + topic + '</code>';
+    var metaText = 'Published to <code style="color:#4f46e5">' + escHtml(topic) + '</code>';
     if (partition) metaText += ' on <code style="font-size:.75rem">' + partition + '</code>';
     metaText += ', <strong>' + events.length + '</strong> events';
     document.getElementById('kafka-meta-text').innerHTML = metaText;
@@ -675,18 +675,23 @@ async function triggerIncident() {
   }
 }
 
+function escHtml(v) {
+  return String(v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; });
+}
+
+// Events come from a shared Redis buffer: treat every field as untrusted text.
 function formatEvent(ev) {
-  if (typeof ev === 'string') return ev;
+  if (typeof ev === 'string') return escHtml(ev);
   var ts = (ev.ts || ev.timestamp) ? new Date(ev.ts || ev.timestamp).toISOString().slice(11,19) : '??:??:??';
   var svc = ev.service || ev.source || '–';
   var metric = ev.metric || ev.type || '';
   var val = ev.value !== undefined ? ev.value : '';
   var sev = (ev.severity || ev.level || '').toUpperCase();
   var sevClass = sev === 'CRITICAL' ? 'severity-critical' : sev === 'HIGH' ? 'severity-high' : 'severity-warning';
-  return '<span style="color:#9ca3af">[' + ts + ']</span> <strong>' + svc + '</strong>' +
-    (metric ? ' <span style="color:#6366f1">' + metric + '</span>' : '') +
-    (val !== '' ? ' ' + val : '') +
-    (sev ? ' <span class="' + sevClass + '">' + sev + '</span>' : '');
+  return '<span style="color:#9ca3af">[' + escHtml(ts) + ']</span> <strong>' + escHtml(svc) + '</strong>' +
+    (metric ? ' <span style="color:#6366f1">' + escHtml(metric) + '</span>' : '') +
+    (val !== '' ? ' ' + escHtml(val) : '') +
+    (sev ? ' <span class="' + sevClass + '">' + escHtml(sev) + '</span>' : '');
 }
 
 function getEventRowClass(ev) {
@@ -708,14 +713,19 @@ function animateEvents(events) {
   });
 }
 
+// "Clear" hides older events for this visitor only. The shared Redis buffer is
+// trimmed to the last 200 events by the backend, and wiping it is admin-only.
+var feedClearedAt = 0;
+
 async function pollEvents() {
   document.getElementById('feed-error').textContent = '';
   try {
     var data = await safeFetch(API_BASE + '/spikes/events?limit=50');
     var events = data.events || data || [];
     if (!Array.isArray(events)) events = [];
+    events = events.filter(function(ev){ var t = Date.parse(ev && ev.ts); return !feedClearedAt || (t && t > feedClearedAt); });
     if (!events.length) {
-      document.getElementById('feed-error').textContent = 'No events in Redis buffer.';
+      document.getElementById('feed-error').textContent = feedClearedAt ? 'No new events since you cleared the feed.' : 'No events in Redis buffer.';
       return;
     }
     animateEvents(events);
@@ -724,15 +734,11 @@ async function pollEvents() {
   }
 }
 
-async function clearEvents() {
+function clearEvents() {
   document.getElementById('feed-error').textContent = '';
-  try {
-    await safeFetch(API_BASE + '/spikes/events', { method: 'DELETE' });
-    document.getElementById('event-feed').innerHTML = '<div style="color:#9ca3af;font-size:.85rem;padding:.5rem 0">Buffer cleared.</div>';
-    document.getElementById('kafka-meta').style.display = 'none';
-  } catch(e) {
-    document.getElementById('feed-error').textContent = e.message;
-  }
+  feedClearedAt = Date.now();
+  document.getElementById('event-feed').innerHTML = '<div style="color:#9ca3af;font-size:.85rem;padding:.5rem 0">Feed cleared. New events will appear here.</div>';
+  document.getElementById('kafka-meta').style.display = 'none';
 }
 
 // Run health check on load

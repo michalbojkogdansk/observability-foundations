@@ -2,7 +2,8 @@
 Regression Analysis API — real scipy/statsmodels math on Neon Postgres data.
 Deployed on Render.com, proxied via Cloudflare Worker.
 """
-import os, json, time
+import os, json, time, hmac, threading
+from collections import deque
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 
@@ -11,7 +12,8 @@ from scipy import stats
 from scipy.optimize import curve_fit
 import psycopg2
 import psycopg2.extras
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Header, Depends, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional
@@ -99,6 +101,66 @@ if TRACING_ENABLED:
     FastAPIInstrumentor.instrument_app(app)
 
 
+# ─── Security: origin secret, admin key, rate limits ─────────────────────────
+# ORIGIN_SECRET: when set, only callers that send it in X-Origin-Secret (the
+#   Cloudflare Worker) are served. Unset = open, so the Worker can be updated first.
+# ADMIN_SEED_KEY: sent in the X-Admin-Key header (never in the URL, which ends up
+#   in access logs). Unset = every admin route is refused (fail closed).
+ORIGIN_SECRET = os.environ.get("ORIGIN_SECRET", "")
+ADMIN_SEED_KEY = os.environ.get("ADMIN_SEED_KEY", "")
+OPEN_PATHS = {"/health"}  # Render's own health check calls this directly
+
+def _secret_ok(given: str, expected: str) -> bool:
+    return bool(expected) and bool(given) and hmac.compare_digest(given.encode(), expected.encode())
+
+def require_admin(x_admin_key: str = Header(default="")):
+    if not _secret_ok(x_admin_key, ADMIN_SEED_KEY):
+        raise HTTPException(status_code=403, detail="invalid key")
+
+# Sliding-window limits, in memory (single Render instance). Each entry is
+# (per client per minute, all clients per minute). Global caps bound the cost
+# of a scripted loop even when the client address can't be trusted.
+RATE_LIMITS = {
+    "/spikes/trigger":         (6, 60),
+    "/spikes/trace-demo":      (10, 60),
+    "/spikes/benchmark":       (6, 40),
+    "/spikes/timescale":       (20, 120),
+    "/spikes/health":          (10, 60),
+    "/analyze/latency/whatif": (10, 30),
+    "/health":                 (30, 120),
+}
+DEFAULT_LIMIT = (60, 600)
+_rl_hits: dict = {}
+_rl_lock = threading.Lock()
+
+def _rate_ok(bucket: str, limit: int, window_s: float = 60.0) -> bool:
+    now = time.monotonic()
+    with _rl_lock:
+        q = _rl_hits.setdefault(bucket, deque())
+        while q and now - q[0] > window_s:
+            q.popleft()
+        if len(q) >= limit:
+            return False
+        q.append(now)
+        return True
+
+@app.middleware("http")
+async def security_guard(request: Request, call_next):
+    path = request.url.path
+    if request.method == "OPTIONS":
+        return await call_next(request)
+    if ORIGIN_SECRET and path not in OPEN_PATHS and not _secret_ok(request.headers.get("x-origin-secret", ""), ORIGIN_SECRET):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    per_client, global_cap = RATE_LIMITS.get(path, DEFAULT_LIMIT)
+    client = request.headers.get("x-client-ip") or (request.client.host if request.client else "?")
+    if not _rate_ok("g:" + path, global_cap) or not _rate_ok("c:" + client + ":" + path, per_client):
+        return JSONResponse({"error": "rate limited, try again in a minute"}, status_code=429, headers={"Retry-After": "60"})
+    return await call_next(request)
+
+
+SERVICE_PATTERN = "^(api-gateway|database|cache|payment-service)$"
+
+
 # ─── Health ───────────────────────────────────────────────────────────────────
 
 @app.get("/health")
@@ -112,7 +174,8 @@ def health():
         conn.close()
         return {"status": "ok", "service": "regression-api", "db": "connected", "latency_rows": count}
     except Exception as e:
-        return {"status": "degraded", "error": str(e)}
+        print(f"health: database check failed: {e}")
+        return {"status": "degraded", "db": "unreachable"}
 
 
 # ─── Data endpoints ──────────────────────────────────────────────────────────
@@ -316,7 +379,7 @@ def analyze_latency(slo_ms: float = Query(default=300, description="SLO threshol
     }
 
 
-@app.get("/analyze/latency/whatif")
+@app.get("/analyze/latency/whatif", dependencies=[Depends(require_admin)])
 def analyze_latency_whatif(
     slo_ms: float = Query(default=300, description="SLO threshold in ms"),
     fix_ms: float = Query(default=30, description="ms improvement applied to future rows"),
@@ -647,9 +710,10 @@ def spikes_health():
             )
             admin.close()
             kafka_ok = True
-            kafka_msg = f"connected — broker: {KAFKA_BOOTSTRAP.split(':')[0]}"
+            kafka_msg = "connected"
         except Exception as e:
-            kafka_msg = str(e)
+            print(f"spikes_health: kafka check failed: {e}")
+            kafka_msg = "unreachable"
 
     redis_ok = False
     try:
@@ -665,8 +729,7 @@ def spikes_health():
     cur.close(); conn.close()
 
     return {
-        "kafka": {"ok": kafka_ok, "message": kafka_msg, "topic": KAFKA_TOPIC,
-                  "broker": KAFKA_BOOTSTRAP.split(":")[0] if KAFKA_BOOTSTRAP else ""},
+        "kafka": {"ok": kafka_ok, "message": kafka_msg, "topic": KAFKA_TOPIC},
         "redis": {"ok": redis_ok},
         "timescale": {"rows": row[0], "from": str(row[1]), "to": str(row[2])},
     }
@@ -674,8 +737,8 @@ def spikes_health():
 
 @app.get("/spikes/timescale")
 def spikes_timescale(
-    service: str = Query(default="api-gateway"),
-    hours: int = Query(default=24, ge=1, le=720)
+    service: str = Query(default="api-gateway", pattern=SERVICE_PATTERN),
+    hours: int = Query(default=24, ge=1, le=168)
 ):
     t0 = time.perf_counter()
     conn = get_conn()
@@ -744,8 +807,8 @@ def spikes_timescale(
 
 @app.get("/spikes/benchmark")
 def spikes_benchmark(
-    service: str = Query(default="api-gateway"),
-    hours: int = Query(default=24, ge=1, le=720)
+    service: str = Query(default="api-gateway", pattern=SERVICE_PATTERN),
+    hours: int = Query(default=24, ge=1, le=168)
 ):
     conn = get_conn()
     cur = conn.cursor()
@@ -817,7 +880,7 @@ def spikes_benchmark(
 
 @app.post("/spikes/trigger")
 def spikes_trigger(
-    incident: str = Query(default="cascade"),
+    incident: str = Query(default="cascade", pattern="^(cascade|memory_leak|random_spike)$"),
 ):
     import random as _random
     rng = _random.Random(int(time.time() * 1000) % 2**32)
@@ -855,10 +918,10 @@ def spikes_trigger(
                 "status": "published",
                 "count": len(events),
                 "topic": KAFKA_TOPIC,
-                "broker": KAFKA_BOOTSTRAP.split(":")[0],
             }
         except Exception as e:
-            kafka_meta = {"status": "error", "message": str(e)}
+            print(f"spikes_trigger: kafka publish failed: {e}")
+            kafka_meta = {"status": "error"}
             for ev in events:
                 _redis_push(json.dumps(ev))
     else:
@@ -886,7 +949,7 @@ def spikes_events(limit: int = Query(default=50, ge=1, le=200)):
     return {"events": list(reversed(events)), "count": len(events), "source": "redis_via_kafka"}
 
 
-@app.delete("/spikes/events")
+@app.delete("/spikes/events", dependencies=[Depends(require_admin)])
 def clear_spikes_events():
     _redis_del()
     return {"cleared": True}
@@ -904,7 +967,7 @@ def _span(name: str):
 
 @app.get("/spikes/trace-demo")
 def spikes_trace_demo(
-    service: str = Query(default="api-gateway"),
+    service: str = Query(default="api-gateway", pattern=SERVICE_PATTERN),
     hours: int = Query(default=6, ge=1, le=168),
 ):
     """
@@ -948,7 +1011,9 @@ def spikes_trace_demo(
                     })
 
     with _span("cache.redis_readthrough") as _:
-        cache_key = f"trace-demo:{service}:{hours}h"
+        # URL-encode: the key becomes part of an Upstash REST path, so a raw "/"
+        # would let a caller append their own Redis command arguments.
+        cache_key = _urllib_parse.quote(f"trace-demo:{service}:{hours}h", safe="")
         cached = None
         try:
             cached = _redis_req("GET", f"/get/{cache_key}")
@@ -985,13 +1050,8 @@ def spikes_trace_demo(
 
 # ─── Observability Dashboard (capstone): obs_tool_* seed trigger ─────────────
 
-ADMIN_SEED_KEY = os.environ.get("ADMIN_SEED_KEY", "")
-
-
-@app.post("/admin/seed-obs-tool")
-def admin_seed_obs_tool(key: str = Query(...)):
-    if not ADMIN_SEED_KEY or key != ADMIN_SEED_KEY:
-        raise HTTPException(status_code=403, detail="invalid key")
+@app.post("/admin/seed-obs-tool", dependencies=[Depends(require_admin)])
+def admin_seed_obs_tool():
     import obs_tool_seed
     conn = get_conn()
     try:
@@ -1014,17 +1074,13 @@ def _obs_tool_redis_push(event_json: str):
     _redis_req("POST", f"/ltrim/{_OBS_TOOL_REDIS_KEY}/-500/-1")
 
 
-@app.post("/admin/obs-tool/start")
-async def admin_obs_tool_start(key: str = Query(...), hours: float = Query(default=8, ge=0.25, le=24)):
-    if not ADMIN_SEED_KEY or key != ADMIN_SEED_KEY:
-        raise HTTPException(status_code=403, detail="invalid key")
+@app.post("/admin/obs-tool/start", dependencies=[Depends(require_admin)])
+async def admin_obs_tool_start(hours: float = Query(default=8, ge=0.25, le=24)):
     return obs_tool_live.start(_kafka_producer, _obs_tool_redis_push, hours)
 
 
-@app.post("/admin/obs-tool/stop")
-def admin_obs_tool_stop(key: str = Query(...)):
-    if not ADMIN_SEED_KEY or key != ADMIN_SEED_KEY:
-        raise HTTPException(status_code=403, detail="invalid key")
+@app.post("/admin/obs-tool/stop", dependencies=[Depends(require_admin)])
+def admin_obs_tool_stop():
     return obs_tool_live.stop()
 
 
@@ -1045,9 +1101,7 @@ def obs_tool_events(limit: int = Query(default=50, ge=1, le=500)):
     return {"events": list(reversed(events)), "count": len(events)}
 
 
-@app.delete("/obs-tool/events")
-def obs_tool_clear_events(key: str = Query(...)):
-    if not ADMIN_SEED_KEY or key != ADMIN_SEED_KEY:
-        raise HTTPException(status_code=403, detail="invalid key")
+@app.delete("/obs-tool/events", dependencies=[Depends(require_admin)])
+def obs_tool_clear_events():
     _redis_req("GET", f"/del/{_OBS_TOOL_REDIS_KEY}")
     return {"cleared": True}
