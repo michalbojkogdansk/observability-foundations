@@ -621,6 +621,10 @@ KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "")
 KAFKA_USERNAME  = os.environ.get("KAFKA_USERNAME", "")
 KAFKA_PASSWORD  = os.environ.get("KAFKA_PASSWORD", "")
 KAFKA_TOPIC     = os.environ.get("KAFKA_TOPIC", "spike-events")
+# The Redpanda cluster only exists around lectures (it bills per uptime hour).
+# Between lectures KAFKA_BOOTSTRAP is unset on Render and every Kafka path
+# falls back to writing straight to the Redis buffer, with no connect timeout.
+KAFKA_ENABLED   = bool(KAFKA_AVAILABLE and KAFKA_BOOTSTRAP)
 
 _REDIS_URL   = os.environ.get("REDIS_URL", "")
 _REDIS_TOKEN = os.environ.get("REDIS_TOKEN", "")
@@ -628,6 +632,8 @@ _REDIS_KEY   = "spikes:events"
 
 
 def _kafka_producer():
+    if not KAFKA_ENABLED:
+        return None  # offline between lectures: callers write to Redis only
     return KafkaProducer(
         bootstrap_servers=KAFKA_BOOTSTRAP,
         security_protocol="SASL_SSL",
@@ -696,8 +702,8 @@ INCIDENT_TEMPLATES = {
 @app.get("/spikes/health")
 def spikes_health():
     kafka_ok = False
-    kafka_msg = "kafka-python not installed"
-    if KAFKA_AVAILABLE and KAFKA_BOOTSTRAP:
+    kafka_msg = "offline"  # cluster switched off between lectures
+    if KAFKA_ENABLED:
         try:
             admin = KafkaAdminClient(
                 bootstrap_servers=KAFKA_BOOTSTRAP,
@@ -729,7 +735,7 @@ def spikes_health():
     cur.close(); conn.close()
 
     return {
-        "kafka": {"ok": kafka_ok, "message": kafka_msg, "topic": KAFKA_TOPIC},
+        "kafka": {"ok": kafka_ok, "enabled": KAFKA_ENABLED, "message": kafka_msg, "topic": KAFKA_TOPIC},
         "redis": {"ok": redis_ok},
         "timescale": {"rows": row[0], "from": str(row[1]), "to": str(row[2])},
     }
@@ -902,8 +908,8 @@ def spikes_trigger(
         }
         events.append(event)
 
-    kafka_meta = {"status": "kafka-python not installed"}
-    if KAFKA_AVAILABLE and KAFKA_BOOTSTRAP:
+    kafka_meta = {"status": "offline"}
+    if KAFKA_ENABLED:
         try:
             p = _kafka_producer()
             futures = []
@@ -927,7 +933,7 @@ def spikes_trigger(
     else:
         for ev in events:
             _redis_push(json.dumps(ev))
-        kafka_meta = {"status": "kafka_unavailable_used_redis"}
+        kafka_meta = {"status": "offline"}
 
     return {
         "incident": incident,

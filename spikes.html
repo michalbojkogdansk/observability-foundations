@@ -79,6 +79,7 @@
   .infra-ok{background:#d1fae5;color:#065f46}.dark .infra-ok{background:#064e3b;color:#6ee7b7}
   .infra-loading{background:#e0e7ff;color:#3730a3}.dark .infra-loading{background:#312e81;color:#c7d2fe}
   .infra-err{background:#fee2e2;color:#991b1b}.dark .infra-err{background:#7f1d1d;color:#fca5a5}
+  .infra-off{background:#f3f4f6;color:#4b5563}.dark .infra-off{background:#374151;color:#d1d5db}
   .two-panel{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
   @media(max-width:860px){.two-panel{grid-template-columns:1fr}}
 </style>
@@ -468,6 +469,12 @@ async function checkHealth() {
     }
     setBadge('badge-render', renderOk, 'Render');
     setBadge('badge-redpanda', redpandaOk, 'Redpanda');
+    if (data.kafka && data.kafka.enabled === false) {
+      var rp = document.getElementById('badge-redpanda');
+      rp.className = 'infra-badge infra-off';
+      rp.textContent = 'Redpanda: on during lectures';
+      rp.title = 'The Kafka cluster bills per hour, so it runs only around live lectures. Until then events go straight to the Redis buffer.';
+    }
     setBadge('badge-redis', redisOk, 'Redis');
   } catch(e) {
     ['badge-render','badge-redpanda','badge-redis'].forEach(function(id){
@@ -663,9 +670,14 @@ async function triggerIncident() {
     metaEl.style.border = '1px solid #c7d2fe';
     metaEl.style.padding = '.5rem .75rem';
     metaEl.style.borderRadius = '.5rem';
-    var metaText = 'Published to <code style="color:#4f46e5">' + escHtml(topic) + '</code>';
-    if (partition) metaText += ' on <code style="font-size:.75rem">' + partition + '</code>';
-    metaText += ', <strong>' + events.length + '</strong> events';
+    var metaText;
+    if (data.kafka && data.kafka.status === 'offline') {
+      metaText = 'Kafka is offline outside lectures: <strong>' + events.length + '</strong> events written straight to the Redis buffer (same feed, no broker hop)';
+    } else {
+      metaText = 'Published to <code style="color:#4f46e5">' + escHtml(topic) + '</code>';
+      if (partition) metaText += ' on <code style="font-size:.75rem">' + partition + '</code>';
+      metaText += ', <strong>' + events.length + '</strong> events';
+    }
     document.getElementById('kafka-meta-text').innerHTML = metaText;
     animateEvents(events);
   } catch(e) {

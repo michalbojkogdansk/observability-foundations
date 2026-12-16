@@ -112,6 +112,10 @@ def _publish_batch_blocking(producer, events, redis_push_fn):
     kafka-python's send() is async and flush() alone does NOT raise on broker-side
     rejection (e.g. unknown topic) — futures must be checked explicitly or
     failures pass completely silently."""
+    if producer is None:  # Kafka offline between lectures: Redis buffer only
+        for ev in events:
+            redis_push_fn(json.dumps(ev))
+        return
     futures = []
     for ev in events:
         ev_json = json.dumps(ev)
