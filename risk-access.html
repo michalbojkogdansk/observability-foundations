@@ -171,6 +171,7 @@ input.tslider::-moz-range-thumb { width:12px; height:12px; border-radius:50%; ba
 .sig tr.total td { border-bottom:none; font-weight:700; }
 .sig .held { font-size:0.6rem; color:var(--faint); font-style:italic; font-weight:400; }
 
+canvas#geomap { height:auto; aspect-ratio:2.4 / 1; background:transparent; border:1px solid var(--line); border-radius:0; display:block; width:100%; }
 canvas#baseline-chart { height:140px; background:transparent; border:1px solid var(--line); border-radius:0; }
 
 .alert-rba { border:1px solid var(--line); padding:0.7rem 0.9rem; animation:fadeIn 0.35s ease-out; background:var(--surface); }
@@ -350,7 +351,12 @@ canvas#baseline-chart { height:140px; background:transparent; border:1px solid v
 
         <div id="alert-zone" class="space-y-2"></div>
 
-        <div class="sec-block" style="margin-top:1.25rem;margin-bottom:0">
+        <div class="sec-block" style="margin-top:1.25rem">
+          <div class="lbl"><span>Sign-in origins · <span id="geo-utc" class="nt"></span></span><span class="nt">circle = sign-ins from there · <span class="c-warn">amber</span> step-up · <span class="c-bad">red</span> blocked · shaded = night now</span></div>
+          <canvas id="geomap"></canvas>
+        </div>
+
+        <div class="sec-block" style="margin-bottom:0">
           <div class="lbl"><span>Live sign-in feed</span><label class="chk nt"><input type="checkbox" id="ambient-toggle" checked /> background traffic</label></div>
           <div class="feed" id="feed"></div>
         </div>
@@ -857,6 +863,7 @@ function logEvent(u, a){
   else if (a.decision === 'stepup') state.stats.stepup++;
   else state.stats.block++;
   renderStats();
+  addOrigin(ORIGINS[0], a.decision);
   pushFeed({ ts: DAY_NAMES[state.wd] + ' ' + fmtMin(state.min), who: u.login, score: a.score, decision: a.decision, mine: true });
   return ev;
 }
@@ -974,15 +981,200 @@ window.addEventListener('resize', function(){ drawChart(); });
 /* ───────────────────────── background traffic ───────────────────────── */
 var AMBIENT = ['piotr.zielinski', 'kasia.mazur', 'j.lewandowski', 'marta.wojcik', 'ola.krawczyk', 'bartek.dudek', 'ewa.szymanska', 'nina.kaczmarek'];
 var ambientTimer = null;
+
+/* ── world map: simplified continent outlines [lon, lat], rasterised to a dot grid ── */
+var LAND = [
+  [[-168,66],[-162,70],[-140,70],[-125,70],[-95,72],[-80,73],[-62,66],[-64,60],[-56,52],[-66,45],[-70,42],[-76,35],[-81,31],[-80,25],[-82,28],[-90,30],[-97,27],[-97,21],[-92,18],[-87,21],[-88,16],[-83,10],[-78,8],[-80,7],[-86,12],[-92,14],[-105,20],[-110,24],[-112,30],[-117,32],[-124,40],[-124,48],[-133,56],[-150,60],[-165,60]],
+  [[-73,78],[-60,82],[-30,83],[-20,80],[-20,70],[-42,60],[-50,64],[-55,70],[-68,76]],
+  [[-80,8],[-72,12],[-62,11],[-52,5],[-35,-5],[-38,-13],[-41,-22],[-48,-26],[-58,-35],[-65,-41],[-68,-52],[-72,-54],[-75,-48],[-73,-37],[-71,-25],[-70,-18],[-76,-14],[-81,-5],[-80,0]],
+  [[-10,36],[-9,43],[-2,44],[-5,48],[2,51],[8,54],[10,58],[5,62],[15,69],[25,71],[40,68],[45,67],[60,69],[70,73],[80,73],[100,78],[115,74],[130,72],[140,72],[160,70],[180,68],[180,65],[170,60],[163,58],[155,60],[142,54],[140,48],[135,43],[130,42],[127,38],[126,35],[122,40],[121,31],[117,24],[110,21],[108,16],[105,10],[103,1],[98,8],[98,16],[92,21],[86,21],[80,15],[78,8],[73,17],[72,21],[67,24],[58,25],[56,27],[50,30],[48,29],[51,24],[56,26],[59,22],[52,16],[45,13],[43,17],[35,28],[33,31],[35,36],[27,37],[26,40],[29,41],[23,40],[24,37],[21,38],[19,41],[16,40],[18,40],[12,44],[13,45],[8,44],[3,43],[-1,37],[-6,36]],
+  [[-17,21],[-17,15],[-15,11],[-8,4],[2,6],[9,4],[10,-2],[12,-6],[13,-12],[12,-17],[15,-27],[18,-34],[25,-34],[32,-28],[35,-24],[40,-15],[40,-10],[39,-4],[43,1],[51,11],[43,12],[37,20],[32,30],[25,32],[20,31],[10,34],[11,37],[0,36],[-6,36],[-10,30],[-13,27]],
+  [[114,-22],[114,-34],[118,-35],[124,-34],[131,-31],[138,-35],[140,-38],[147,-39],[150,-37],[153,-28],[153,-25],[146,-19],[142,-11],[141,-17],[136,-12],[130,-12],[126,-14],[122,-18]],
+  [[-5,50],[1,51],[2,53],[-2,56],[-3,59],[-6,58],[-5,55],[-3,54]],
+  [[-10,52],[-6,52],[-6,55],[-10,54]],
+  [[-24,64],[-13,65],[-16,66],[-22,66]],
+  [[130,31],[135,34],[140,35],[142,40],[141,45],[145,44],[141,41],[140,38],[137,37],[132,35]],
+  [[109,1],[111,-3],[116,-4],[119,1],[117,7],[113,3]],
+  [[95,5],[98,4],[106,-6],[102,-4]],
+  [[131,-1],[141,-3],[150,-10],[143,-9],[138,-8]],
+  [[44,-25],[47,-25],[50,-15],[49,-12],[44,-17]],
+  [[172,-34],[178,-38],[174,-41],[167,-46],[170,-46],[173,-41]]
+];
+var GEO = { lonMin: -170, lonMax: 180, latMax: 78, latMin: -50, step: 2.5 };
+function inPoly(x, y, poly){
+  var inside = false;
+  for (var i = 0, j = poly.length - 1; i < poly.length; j = i++){
+    var xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+var LAND_DOTS = (function(){
+  var out = [];
+  for (var lat = GEO.latMax; lat >= GEO.latMin; lat -= GEO.step)
+    for (var lon = GEO.lonMin; lon <= GEO.lonMax; lon += GEO.step)
+      if (LAND.some(function(p){ return inPoly(lon, lat, p); })) out.push([lon, lat]);
+  return out;
+})();
+
+/* ── where sign-ins come from: home market, business travel, and the odd stranger ── */
+// risk: base share of step-up/block for that origin; the local night raises it further.
+var ORIGINS = [
+  { id: 'gdn', name: 'Gdańsk',    lon: 18.6,  lat: 54.4,  w: 40, risk: 0 },
+  { id: 'waw', name: 'Warsaw',    lon: 21.0,  lat: 52.2,  w: 14, risk: 0 },
+  { id: 'krk', name: 'Kraków',    lon: 19.9,  lat: 50.1,  w: 8,  risk: 0 },
+  { id: 'wro', name: 'Wrocław',   lon: 17.0,  lat: 51.1,  w: 6,  risk: 0 },
+  { id: 'osl', name: 'Oslo',      lon: 10.8,  lat: 59.9,  w: 6,  risk: 0.5 },
+  { id: 'sto', name: 'Stockholm', lon: 18.1,  lat: 59.3,  w: 4,  risk: 0.5 },
+  { id: 'ber', name: 'Berlin',    lon: 13.4,  lat: 52.5,  w: 4,  risk: 0.5 },
+  { id: 'lon', name: 'London',    lon: -0.1,  lat: 51.5,  w: 3,  risk: 0.7 },
+  { id: 'ams', name: 'Amsterdam', lon: 4.9,   lat: 52.4,  w: 2,  risk: 0.7 },
+  { id: 'nyc', name: 'New York',  lon: -74.0, lat: 40.7,  w: 1.5,risk: 1.4 },
+  { id: 'sin', name: 'Singapore', lon: 103.8, lat: 1.3,   w: 1,  risk: 1.4 },
+  { id: 'dxb', name: 'Dubai',     lon: 55.3,  lat: 25.2,  w: 0.8,risk: 1.6 },
+  { id: 'sao', name: 'São Paulo', lon: -46.6, lat: -23.5, w: 0.6,risk: 2.2 },
+  { id: 'lag', name: 'Lagos',     lon: 3.4,   lat: 6.5,   w: 0.6,risk: 2.6 },
+  { id: 'mow', name: 'Moscow',    lon: 37.6,  lat: 55.8,  w: 0.6,risk: 2.8 },
+  { id: 'hkg', name: 'Hong Kong', lon: 114.2, lat: 22.3,  w: 0.6,risk: 2.4 }
+];
+ORIGINS.forEach(function(o){ o.n = 0; o.stepup = 0; o.block = 0; });
+var pulses = [];
+
+// Sun position for "now": the subsolar point drives the night shading.
+function subsolar(date){
+  var d = (date - Date.UTC(2000, 0, 1, 12)) / 864e5;
+  var g = (357.529 + 0.98560028 * d) * Math.PI / 180;
+  var q = 280.459 + 0.98564736 * d;
+  var L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * Math.PI / 180;
+  var e = (23.439 - 0.00000036 * d) * Math.PI / 180;
+  var decl = Math.asin(Math.sin(e) * Math.sin(L));
+  var ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) * 180 / Math.PI;
+  var gmst = (18.697374558 + 24.06570982441908 * d) % 24 * 15;
+  var lon = ((ra - gmst + 540) % 360) - 180;
+  return { lat: decl * 180 / Math.PI, lon: lon };
+}
+function sunAlt(lon, lat, ss){
+  var r = Math.PI / 180;
+  return Math.asin(Math.sin(lat * r) * Math.sin(ss.lat * r) + Math.cos(lat * r) * Math.cos(ss.lat * r) * Math.cos((lon - ss.lon) * r)) / r;
+}
+function originNight(o){ return sunAlt(o.lon, o.lat, subsolar(new Date())) < -6; }
+function localTime(o){
+  var now = new Date(), utcMin = now.getUTCHours() * 60 + now.getUTCMinutes();
+  return fmtMin(((utcMin + Math.round(o.lon / 15) * 60) % 1440 + 1440) % 1440);
+}
+function pickOrigin(){
+  var total = ORIGINS.reduce(function(a, o){ return a + o.w; }, 0), r = Math.random() * total;
+  for (var i = 0; i < ORIGINS.length; i++){ r -= ORIGINS[i].w; if (r < 0) return ORIGINS[i]; }
+  return ORIGINS[0];
+}
+// Home market at daytime: mostly allow. Far away, or local night: more step-ups and blocks.
+function ambientDecision(o){
+  var odd = o.risk + (originNight(o) ? 1 : 0);
+  var pStep = 0.1 + odd * 0.08, pBlock = 0.03 + odd * 0.07, r = Math.random();
+  if (r < pBlock) return { decision: 'block', score: 70 + Math.floor(Math.random() * 26) };
+  if (r < pBlock + pStep) return { decision: 'stepup', score: 30 + Math.floor(Math.random() * 36) };
+  return { decision: 'allow', score: Math.floor(Math.random() * 24) };
+}
+function addOrigin(o, decision){
+  o.n++; if (decision === 'block') o.block++; else if (decision === 'stepup') o.stepup++;
+  pulses.push({ o: o, decision: decision, t: performance.now() });
+  animateMap();
+}
 function ambientTick(){
   var who = AMBIENT[Math.floor(Math.random() * AMBIENT.length)];
-  var wd = 1 + Math.floor(Math.random() * 5);
-  var min = Math.floor(7.5 * 60 + Math.random() * 10 * 60);
-  var r = Math.random(), score = 0, decision = 'allow';
-  if (r < 0.15){ score = 15; } else if (r < 0.2){ score = 35; decision = 'stepup'; }
-  state.stats.total++; state.stats[decision]++; renderStats();
-  pushFeed({ ts: DAY_NAMES[wd] + ' ' + fmtMin(min), who: who, score: score, decision: decision });
+  var o = pickOrigin(), d = ambientDecision(o);
+  state.stats.total++; state.stats[d.decision]++; renderStats();
+  addOrigin(o, d.decision);
+  pushFeed({ ts: localTime(o) + ' ' + o.name, who: who, score: d.score, decision: d.decision });
 }
+// Seed some history so the map has shape from the first second (KPIs stay live-only).
+(function(){
+  for (var i = 0; i < 260; i++){
+    var o = pickOrigin(), d = ambientDecision(o);
+    o.n++; if (d.decision === 'block') o.block++; else if (d.decision === 'stepup') o.stepup++;
+  }
+})();
+
+var mapAnim = null;
+function animateMap(){
+  if (mapAnim) return;
+  (function frame(){
+    drawGeoMap();
+    var now = performance.now();
+    pulses = pulses.filter(function(p){ return now - p.t < 1600; });
+    mapAnim = pulses.length ? requestAnimationFrame(frame) : null;
+  })();
+}
+function drawGeoMap(){
+  var cv = document.getElementById('geomap'); if (!cv) return;
+  var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)){ cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  var cText = cssVar('--text'), cFaint = cssVar('--faint');
+  var col = { allow: cssVar('--ok'), stepup: cssVar('--warn'), block: cssVar('--bad') };
+  var padT = 6, padB = 6, sx = W / (GEO.lonMax - GEO.lonMin), sy = (H - padT - padB) / (GEO.latMax - GEO.latMin);
+  function X(lon){ return (lon - GEO.lonMin) * sx; }
+  function Y(lat){ return padT + (GEO.latMax - lat) * sy; }
+  var now = new Date(), ss = subsolar(now), isDark = document.documentElement.classList.contains('dark');
+  document.getElementById('geo-utc').textContent = 'UTC ' + pad(now.getUTCHours()) + ':' + pad(now.getUTCMinutes());
+
+  // night overlay: sample the sky on a coarse grid
+  var cell = 5;
+  for (var lat = GEO.latMax; lat > GEO.latMin; lat -= cell)
+    for (var lon = GEO.lonMin; lon < GEO.lonMax; lon += cell){
+      var alt = sunAlt(lon + cell / 2, lat - cell / 2, ss);
+      var dark = alt < -12 ? 1 : alt < 0 ? -alt / 12 : 0;
+      if (!dark) continue;
+      ctx.globalAlpha = (isDark ? 0.5 : 0.32) * dark; ctx.fillStyle = '#0b1230';
+      var x0 = Math.round(X(lon)), x1 = Math.round(X(lon + cell)), y0 = Math.round(Y(lat)), y1 = Math.round(Y(lat - cell));
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+  // land dots, dimmer at night
+  var r0 = Math.max(1, Math.min(sx, sy) * GEO.step * 0.32);
+  LAND_DOTS.forEach(function(d){
+    var night = sunAlt(d[0], d[1], ss) < -6;
+    ctx.globalAlpha = night ? 0.18 : 0.75; ctx.fillStyle = night ? cText : (isDark ? '#e9d9a6' : '#a87f1f');
+    ctx.beginPath(); ctx.arc(X(d[0]), Y(d[1]), r0, 0, Math.PI * 2); ctx.fill();
+  });
+  // terminator: where the sun sits on the horizon
+  ctx.globalAlpha = 0.7; ctx.strokeStyle = '#f5c451'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath();
+  var tr = Math.PI / 180, started = false;
+  for (var tl = GEO.lonMin; tl <= GEO.lonMax; tl += 2){
+    var tlat = Math.atan(-Math.cos((tl - ss.lon) * tr) / Math.tan(ss.lat * tr)) / tr;
+    if (tlat > GEO.latMax || tlat < GEO.latMin){ started = false; continue; }
+    if (!started){ ctx.moveTo(X(tl), Y(tlat)); started = true; } else ctx.lineTo(X(tl), Y(tlat));
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+  // sun marker
+  ctx.globalAlpha = 0.9; ctx.fillStyle = '#f5c451';
+  ctx.beginPath(); ctx.arc(X(ss.lon), Y(Math.max(GEO.latMin + 2, ss.lat)), 4, 0, Math.PI * 2); ctx.fill();
+
+  // origins: circle area = sign-in count, ring colour = worst share
+  var max = Math.max.apply(null, ORIGINS.map(function(o){ return o.n; })) || 1;
+  ORIGINS.forEach(function(o){
+    if (!o.n) return;
+    var x = X(o.lon), y = Y(o.lat), rad = 2.2 + 9 * Math.sqrt(o.n / max);
+    var c = o.block / o.n >= 0.12 ? col.block : o.stepup / o.n + o.block / o.n >= 0.2 ? col.stepup : col.allow;
+    ctx.globalAlpha = 0.28; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.95; ctx.strokeStyle = c; ctx.lineWidth = 1.2; ctx.stroke();
+    if (o.block){ ctx.fillStyle = col.block; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill(); }
+  });
+  // labels for the biggest and the riskiest
+  ctx.font = '9px ' + cssVar('--mono'); ctx.fillStyle = cFaint; ctx.globalAlpha = 1; ctx.textAlign = 'left';
+  ORIGINS.forEach(function(o){
+    if (o.id === 'gdn' || (o.n && o.block / o.n >= 0.12 && o.n >= 3)) ctx.fillText(o.name, X(o.lon) + 6, Y(o.lat) - 5);
+  });
+  // live pulses
+  var t = performance.now();
+  pulses.forEach(function(p){
+    var k = (t - p.t) / 1600; if (k >= 1) return;
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = col[p.decision]; ctx.lineWidth = p.decision === 'allow' ? 1 : 2;
+    ctx.beginPath(); ctx.arc(X(p.o.lon), Y(p.o.lat), 3 + k * 16, 0, Math.PI * 2); ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+}
+window.addEventListener('resize', function(){ drawGeoMap(); });
+setInterval(drawGeoMap, 60000);   // the night line moves with the clock
 function setAmbient(on){
   if (ambientTimer){ clearInterval(ambientTimer); ambientTimer = null; }
   if (on) ambientTimer = setInterval(ambientTick, 3200);
@@ -1476,10 +1668,12 @@ function qApprove(id, ok){
 }
 
 /* ───────────────────────── init ───────────────────────── */
+(function(){ var now = new Date(); state.wd = now.getDay(); state.min = now.getHours() * 60 + now.getMinutes(); })();
 renderPicker(); renderDays(); renderLoc(); renderClock(); renderBrowser();
 for (var i = 0; i < 6; i++) ambientTick();
 drawChart(null);
 setAmbient(true);
+drawGeoMap();
 </script>
 <script src="shared/nav.js"></script>
 </body>
