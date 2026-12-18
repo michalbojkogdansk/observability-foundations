@@ -153,7 +153,9 @@ async def security_guard(request: Request, call_next):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     per_client, global_cap = RATE_LIMITS.get(path, DEFAULT_LIMIT)
     client = request.headers.get("x-client-ip") or (request.client.host if request.client else "?")
-    if not _rate_ok("g:" + path, global_cap) or not _rate_ok("c:" + client + ":" + path, per_client):
+    # Per-client first: a request that client's own limit rejects must not use up
+    # the shared allowance, or one caller could lock everyone else out.
+    if not _rate_ok("c:" + client + ":" + path, per_client) or not _rate_ok("g:" + path, global_cap):
         return JSONResponse({"error": "rate limited, try again in a minute"}, status_code=429, headers={"Retry-After": "60"})
     return await call_next(request)
 
@@ -332,7 +334,7 @@ def _exponential_regression(x, y):
 # ─── Analysis endpoints ──────────────────────────────────────────────────────
 
 @app.get("/analyze/latency")
-def analyze_latency(slo_ms: float = Query(default=300, description="SLO threshold in ms")):
+def analyze_latency(slo_ms: float = Query(default=300, gt=0, le=100000, allow_inf_nan=False, description="SLO threshold in ms")):
     """Linear regression on p99 latency — predicts SLO breach date."""
     t0 = time.perf_counter()
     
@@ -381,8 +383,8 @@ def analyze_latency(slo_ms: float = Query(default=300, description="SLO threshol
 
 @app.get("/analyze/latency/whatif", dependencies=[Depends(require_admin)])
 def analyze_latency_whatif(
-    slo_ms: float = Query(default=300, description="SLO threshold in ms"),
-    fix_ms: float = Query(default=30, description="ms improvement applied to future rows"),
+    slo_ms: float = Query(default=300, gt=0, le=100000, allow_inf_nan=False, description="SLO threshold in ms"),
+    fix_ms: float = Query(default=30, ge=0, le=10000, allow_inf_nan=False, description="ms improvement applied to future rows"),
 ):
     """What-if latency regression — reads from Neon what-if branch, applies simulated fix to future rows."""
     t0 = time.perf_counter()
@@ -440,8 +442,8 @@ def analyze_latency_whatif(
 
 @app.get("/analyze/errors")
 def analyze_errors(
-    budget_hours: float = Query(default=720, description="SLO window in hours (default 30 days)"),
-    slo_target: float = Query(default=0.999, description="SLO target (e.g. 0.999 = 99.9%)")
+    budget_hours: float = Query(default=720, gt=0, le=8760, allow_inf_nan=False, description="SLO window in hours (default 30 days)"),
+    slo_target: float = Query(default=0.999, gt=0, lt=1, allow_inf_nan=False, description="SLO target (e.g. 0.999 = 99.9%)")
 ):
     """Polynomial regression on error rate — predicts budget exhaustion."""
     t0 = time.perf_counter()
@@ -512,8 +514,8 @@ def analyze_errors(
 
 @app.get("/analyze/capacity")
 def analyze_capacity(
-    threshold_gb: float = Query(default=500, description="Capacity limit in GB"),
-    alert_pct: float = Query(default=80, description="Alert threshold percentage")
+    threshold_gb: float = Query(default=500, gt=0, le=1000000, allow_inf_nan=False, description="Capacity limit in GB"),
+    alert_pct: float = Query(default=80, gt=0, le=100, allow_inf_nan=False, description="Alert threshold percentage")
 ):
     """Exponential regression on disk usage — predicts capacity exhaustion."""
     t0 = time.perf_counter()
@@ -910,30 +912,26 @@ def spikes_trigger(
 
     kafka_meta = {"status": "offline"}
     if KAFKA_ENABLED:
+        p = None
         try:
             p = _kafka_producer()
-            futures = []
-            for ev in events:
-                ev_json = json.dumps(ev)
-                future = p.send(KAFKA_TOPIC, key=ev["id"], value=ev_json)
-                futures.append(future)
-                _redis_push(ev_json)
+            futures = [p.send(KAFKA_TOPIC, key=ev["id"], value=json.dumps(ev)) for ev in events]
             p.flush(timeout=10)
-            p.close()
-            kafka_meta = {
-                "status": "published",
-                "count": len(events),
-                "topic": KAFKA_TOPIC,
-            }
+            for f in futures:
+                f.get(timeout=1)  # flush() does not raise on broker-side rejection; the futures do
+            kafka_meta = {"status": "published", "count": len(events), "topic": KAFKA_TOPIC}
         except Exception as e:
             print(f"spikes_trigger: kafka publish failed: {e}")
             kafka_meta = {"status": "error"}
-            for ev in events:
-                _redis_push(json.dumps(ev))
-    else:
-        for ev in events:
-            _redis_push(json.dumps(ev))
-        kafka_meta = {"status": "offline"}
+        finally:
+            if p is not None:
+                try:
+                    p.close()
+                except Exception:
+                    pass
+    # Exactly once into the Redis buffer, whatever happened on the Kafka side.
+    for ev in events:
+        _redis_push(json.dumps(ev))
 
     return {
         "incident": incident,

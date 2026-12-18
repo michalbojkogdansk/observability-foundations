@@ -1566,11 +1566,16 @@ function finishQuery(e){
 }
 function qMfa(ok){
   var e = s2.last; if (!e || !s2.session) return;
+  // The query left "Held" either way: it is re-run (and counted once, by its new
+  // decision) after MFA, or it ends as blocked.
+  s2.stats.hold = Math.max(0, s2.stats.hold - 1);
   if (ok){
+    s2.stats.total--;
     s2.session.mfa = true;
     pushQFeed(e.user.login + ' · ' + e.q.id, null, 'mfa-ok');
     runQuery(); // re-evaluate with MFA in the session
   } else {
+    s2.stats.block++; renderQStats();
     pushQFeed(e.user.login + ' · ' + e.q.id, 100, 'mfa-deny');
     raiseQueryAlert(e, 'User answered "It wasn\'t me" to a query MFA prompt. Session ended, credentials likely compromised.');
     state.screen = 'denied'; renderBrowser();
@@ -1661,7 +1666,8 @@ function qApprove(id, ok){
   updateAlert(id, ok ? 'Approved by the on-call lead (four-eyes). Executed.' : 'Rejected by the on-call lead. Nothing executed.', 'done');
   pushQFeed('on-call lead · ' + (e ? e.q.id : ''), null, ok ? 'approved' : 'rejected');
   if (e && e.approvalId === id && s2.session && s2.screen === 'approval'){
-    if (ok){ s2.stats.allow++; s2.stats.hold--; } s2.screen = ok ? 'approved' : 'rejected';
+    s2.stats.hold--; if (ok) s2.stats.allow++; else s2.stats.block++;
+    s2.screen = ok ? 'approved' : 'rejected';
     document.getElementById('q-enforced').textContent = enforcedText(e).replace('held · waiting for a second approver (four-eyes)', ok ? 'executed after second approval (four-eyes)' : 'not executed · rejected by second approver');
     renderQStats(); renderQOut();
   }

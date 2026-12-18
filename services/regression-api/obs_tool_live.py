@@ -47,6 +47,7 @@ class GeneratorState:
         self.stop_at = None
         self.task = None
         self.producer = None
+        self.generation = 0  # bumped on every start; a loop from an older run exits
         self._incident_ticks_left = 0
         self._incident_service = None
 
@@ -126,49 +127,56 @@ def _publish_batch_blocking(producer, events, redis_push_fn):
         f.get(timeout=1)  # raises if that message's delivery actually failed
 
 
-async def _run_loop(kafka_producer_fn, redis_push_fn):
+async def _run_loop(gen, kafka_producer_fn, redis_push_fn):
+    """One run of the generator. `gen` ties it to the start() that created it:
+    after stop() and a new start(), this loop sees a newer generation and exits
+    instead of running alongside the new one."""
     loop = asyncio.get_running_loop()
+    producer = None
     try:
-        state.producer = await loop.run_in_executor(None, kafka_producer_fn)
-    except Exception as e:
-        print(f"[obs_tool_live] failed to create producer: {e}")
-        state.running = False
-        state.task = None
-        return
-
-    try:
-        while state.running:
+        producer = await loop.run_in_executor(None, kafka_producer_fn)
+        if state.generation == gen:
+            state.producer = producer
+        while state.running and state.generation == gen:
             if state.stop_at and time.time() >= state.stop_at:
                 break
             try:
                 events = _next_batch()
-                await loop.run_in_executor(None, _publish_batch_blocking, state.producer, events, redis_push_fn)
+                await loop.run_in_executor(None, _publish_batch_blocking, producer, events, redis_push_fn)
             except Exception as e:
                 # Publish failures shouldn't kill the loop mid-demo — log and keep going.
                 print(f"[obs_tool_live] publish error: {e}")
             await asyncio.sleep(PUBLISH_INTERVAL_SECONDS)
+    except asyncio.CancelledError:
+        pass
+    except Exception as e:
+        print(f"[obs_tool_live] failed to create producer: {e}")
     finally:
-        if state.producer:
+        if producer:
             try:
-                await loop.run_in_executor(None, state.producer.close)
+                await loop.run_in_executor(None, producer.close)
             except Exception:
                 pass
+        if state.generation == gen:  # never reset the state of a newer run
             state.producer = None
-        state.running = False
-        state.task = None
+            state.running = False
+            state.task = None
 
 
 def start(kafka_producer_fn, redis_push_fn, hours: float):
     if state.running:
         return {"already_running": True, **state.status()}
+    state.generation += 1
     state.running = True
     state.started_at = datetime.now(timezone.utc).isoformat()
     state.stop_at = time.time() + hours * 3600
-    state.task = asyncio.create_task(_run_loop(kafka_producer_fn, redis_push_fn))
+    state.task = asyncio.create_task(_run_loop(state.generation, kafka_producer_fn, redis_push_fn))
     return {"started": True, **state.status()}
 
 
 def stop():
     was_running = state.running
     state.running = False
+    if state.task is not None:
+        state.task.cancel()  # wake it from its sleep so it closes its producer now
     return {"stopped": was_running, **state.status()}
