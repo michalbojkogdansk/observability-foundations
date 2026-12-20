@@ -1519,7 +1519,7 @@ function renderResult(e){
   return '<div class="rtable-wrap"><table class="rtable"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div><div class="rnote">' + notes.join('<br>') + '</div>';
 }
 function srcNote(e){
-  return e.srv ? 'source: Neon Postgres, role ' + e.srv.role + ', ' + (e.data ? e.data.ms : e.srv.ms) + ' ms · read-only transaction, 2 s timeout'
+  return e.srv ? 'source: Neon Postgres, role ' + e.srv.role + ', ' + (e.data ? e.data.ms : e.srv.ms) + ' ms · transaction always rolled back, 2 s timeout'
                : 'source: in-browser demo tables (live backend unreachable)';
 }
 function writeNote(e){
@@ -1541,7 +1541,7 @@ function renderQOut(){
     case 'approved': h = qmsg('c-ok', 'Approved and executed', 'The on-call lead approved it (four-eyes). ' + e.rows + ' cancelled orders deleted.<div class="rnote">' + writeNote(e) + '</div>'); break;
     case 'loading': h = '<div class="flex items-center gap-3 qmsg"><div class="spinner" style="width:18px;height:18px"></div><span>Running in Neon as ' + esc(e.srv.role) + '…</span></div>'; break;
     case 'rejected': h = qmsg('c-bad', 'Rejected', 'The on-call lead rejected the change. Nothing was deleted.'); break;
-    case 'blocked': h = qmsg('c-bad', 'Query blocked', 'The policy engine stopped this query before it reached the database' + (e.hard ? ': ' + e.hard : ' (risk ' + e.score + ')') + '. SecOps has been alerted. Quote:<div class="mono text-xs mt-2">' + e.ref + '</div>'); break;
+    case 'blocked': h = qmsg('c-bad', 'Query blocked', 'The policy engine stopped this query before any rows were returned' + (e.hard ? ': ' + e.hard : ' (risk ' + e.score + ')') + '. SecOps has been alerted. Quote:<div class="mono text-xs mt-2">' + e.ref + '</div>'); break;
     case 'deny': h = qmsg('c-bad', 'Permission denied', '<span class="mono text-xs">ERROR: ' + esc(e.pgError || 'permission denied for table ' + e.missing[0]) + '</span><br>Your group ' + e.user.group + ' has no ' + (e.need === 'R' ? 'read' : 'write') + ' grant here. Plain RBAC: no score is needed.' + (e.srv ? '<div class="rnote">refused by Postgres itself (role ' + esc(e.srv.role) + '), not by this page</div>' : '<div class="rnote">' + srcNote(e) + '</div>')); break;
   }
   el.innerHTML = h;
