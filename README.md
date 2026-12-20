@@ -2,7 +2,7 @@
 
 Interactive visual lectures for data engineering concepts. Zero build step — just static HTML served via GitHub Pages.
 
-**🔗 [Live Site →](https://michalbojkogdansk.github.io/clustering-showdown/)**
+**🔗 [Live Site →](https://observability.mbojko.com/)**
 
 ---
 
@@ -10,7 +10,7 @@ Interactive visual lectures for data engineering concepts. Zero build step — j
 
 | Topic | Status | Description |
 |-------|--------|-------------|
-| 🔮 [Clustering](https://michalbojkogdansk.github.io/clustering-showdown/clustering.html) | ✅ Live | KMeans vs DBSCAN — interactive comparison with benchmarks and business analysis |
+| 🔮 [Clustering](https://observability.mbojko.com/clustering.html) | ✅ Live | KMeans vs DBSCAN — interactive comparison with benchmarks and business analysis |
 | 📊 Bins & Histograms | 🚧 Coming Soon | Data distribution, binning strategies, detecting skewness |
 | 🔥 Failure Detection | 🚧 Coming Soon | From threshold alerts to ML-powered anomaly detection |
 | 📈 Regression | 🚧 Coming Soon | Linear to polynomial regression with business interpretation |
