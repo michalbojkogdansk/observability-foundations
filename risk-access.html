@@ -379,7 +379,7 @@ canvas#baseline-chart { height:140px; background:transparent; border:1px solid v
     <div>
       <div class="n">02 · Data</div>
       <h3>How sensitive are the columns?</h3>
-      <p>Every column has a class: Internal, Confidential or Restricted. An aggregate drops one class.</p>
+      <p>Every column has a class: Internal, Confidential or Restricted. A column inside AVG, SUM or COUNT counts one class lower: it describes a group, not one person.</p>
     </div>
     <div>
       <div class="n">03 · Scope &amp; context</div>
@@ -1347,10 +1347,10 @@ function evaluateQuery(q, srv){
     if (!o.s) return;
     var r0 = COL_CLASS[o.s], r1 = o.agg && r0 > 1 ? r0 - 1 : r0;
     if (r1 > rank) rank = r1;
-    if (r1 >= 2) sens.push(o.s.split('.')[1] + (o.agg ? ' (aggregated)' : ''));
+    if (r1 >= 2) sens.push(o.s.split('.')[1] + (o.agg && r1 < r0 ? ' (' + CLASS_NAMES[r0] + ', aggregated so counts as ' + CLASS_NAMES[r1] + ')' : ''));
   });
   var clsPts = [0, 0, 10, 20][rank];
-  sig.push({ name: 'Data class', now: CLASS_NAMES[rank] + (sens.length ? ': ' + sens.join(', ') : ''), base: 'column catalog · an aggregate drops one class', pts: clsPts });
+  sig.push({ name: 'Data class', now: CLASS_NAMES[rank] + (sens.length ? ': ' + sens.join(', ') : ''), base: 'Each column has a class: Internal 0 pts, Confidential +10, Restricted +20. The most sensitive column in the result sets the class. A column inside AVG, SUM or COUNT counts one class lower (Restricted to Confidential, Confidential to Internal), because it shows a group total, not one person.', pts: clsPts });
   if (clsPts) reasons.push(CLASS_NAMES[rank] + ' columns');
 
   // 3. scope
@@ -1364,7 +1364,7 @@ function evaluateQuery(q, srv){
   if (doms.HR && doms.Customer){ hard = hard || 'joins HR data with customer data (re-identification)'; hardAt = hardAt || 'scope'; sc.push('HR × Customer join'); }
   if (q.limit) sc.push('LIMIT ' + q.limit);
   sig.push({ name: 'Query scope', now: (sc.length ? sc.join(', ') : 'named columns, filtered or aggregated') + ' · ' + rows.toLocaleString('en') + (isRead ? ' rows' : ' rows affected'),
-    base: 'least privilege: named columns, filtered, at most 100 rows', pts: hardAt === 'scope' ? null : scopePts, gate: hardAt === 'scope' ? 'DENY' : undefined });
+    base: 'Least privilege: take only what the task needs. Name the columns (SELECT * +5), filter sensitive rows with WHERE or LIMIT (whole sensitive table +25), stay under 1,000 rows (+15). Joining HR data with customer data is always blocked.', pts: hardAt === 'scope' ? null : scopePts, gate: hardAt === 'scope' ? 'DENY' : undefined });
 
   // 4. session context (inherited from the sign-in)
   var a1 = assess(u, se.wd, se.min, se.loc, se.vpn);
@@ -1387,7 +1387,7 @@ function evaluateQuery(q, srv){
   if (cliPts) reasons.push('unusual client ' + CLIENTS[s2.client]);
   var purPts = hasTicket && !ticketMine ? 15 : 0;
   sig.push({ name: 'Purpose', now: hasTicket ? s2.purpose + (ticketMine ? ' · assigned to you' : ' · assigned to ' + USERS[t.owner].login) : 'no ticket',
-    base: 'PII and writes need a ticket assigned to you', pts: purPts });
+    base: 'PII = personal data that identifies a customer (name, email, phone). It is shown only with your own incident or finance ticket and at most 25 rows; otherwise it is masked. Writes need your own change ticket. Someone else\'s ticket +15.', pts: purPts });
   if (purPts) reasons.push('uses someone else\'s ticket');
   var vol = se.rows + (isRead ? rows : 0), cap = prof.rows * 3, volPts = vol > cap ? 25 : 0;
   sig.push({ name: 'Volume today', now: vol.toLocaleString('en') + ' rows incl. this query', base: 'usual ~' + prof.rows.toLocaleString('en') + '/day · flag above ' + cap.toLocaleString('en'), pts: volPts });
