@@ -1,6 +1,6 @@
 /**
  * regression-api: Cloudflare Worker in front of the Render backend.
- * v4, hardened:
+ * v5 (v4 hardening + risk-access /rba routes):
  *   - no credentials in code: everything comes from Worker secrets (env.*)
  *   - every call to Render carries X-Origin-Secret, so Render can refuse direct traffic
  *   - the what-if route is reachable only through the admin token flow
@@ -41,6 +41,8 @@ const PUBLIC_ROUTES = {
   "/spikes/trigger": ["POST"],
   "/spikes/events": ["GET"],
   "/spikes/trace-demo": ["GET"],
+  "/rba/check": ["GET"],   // risk-access Scenario 2: saved-query id only, never SQL
+  "/rba/run": ["GET"],
 };
 const CACHED_PREFIXES = ["/analyze/", "/data/"];
 
@@ -194,7 +196,7 @@ export default {
 
     try {
       const res = await renderFetch(env, request, `${path}${url.search}`);
-      return relay(res, path === "/health" ? { worker: "regression-proxy-v4" } : { _source: "render_live" });
+      return relay(res, path === "/health" ? { worker: "regression-proxy-v5" } : { _source: "render_live" });
     } catch { return jsonResponse({ error: "backend unreachable" }, 502); }
   },
 };

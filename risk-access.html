@@ -1207,7 +1207,20 @@ var TICKETS = {
 };
 function inChangeWindow(wd, min){ return wd >= 1 && wd <= 5 && min >= 60 && min < 300; }
 
-// Deterministic demo tables, generated in the browser (no real database in this version).
+// Live data: the saved queries run in Neon Postgres (schema rba) through the regression-api
+// Worker, as the user's group role (rba_finance / rba_noc), always rolled back. The page sends
+// only a saved-query id, never SQL. If the backend can't be reached, the console falls back to
+// these deterministic in-browser tables and says so.
+var RBA_API = 'https://regression-api.michal-bojko-gdansk.workers.dev';
+function rbaFetch(mode, q, user, ticket){
+  var ctl = new AbortController(), t = setTimeout(function(){ ctl.abort(); }, 30000), t0 = performance.now();
+  var url = RBA_API + '/rba/' + mode + '?q=' + q + '&user=' + user + (mode === 'run' ? '&ticket=' + encodeURIComponent(ticket) : '');
+  return fetch(url, { signal: ctl.signal })
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){ clearTimeout(t); if (d && d.source === 'neon'){ d.ms = Math.round(performance.now() - t0); return d; } return null; })
+    .catch(function(){ clearTimeout(t); return null; });
+}
+// Fallback tables, generated in the browser when the live backend is unreachable.
 var QDB = (function(){
   var r = mulberry32(9001), i;
   function pick(a){ return a[Math.floor(r() * a.length)]; }
@@ -1276,9 +1289,9 @@ var QUERIES = [
     run: function(){ var by = {}; QDB.customers.forEach(function(c){ if (!by[c.name]) by[c.name] = c; });
       return QDB.payroll.filter(function(p){ return by[p.name]; }).map(function(p){ var c = by[p.name]; return [p.name, p.salary, c.email, c.phone]; }); } },
   { id: 'Q8', title: 'Purge cancelled orders', op: 'DELETE', tables: ['orders'], agg: false, where: true, limit: null, star: false,
-    sql: "DELETE FROM orders\nWHERE status = 'cancelled'\n  AND created < '2026-11-01';",
+    sql: "DELETE FROM orders\nWHERE status = 'cancelled'\n  AND created < now() - interval '45 days';",
     out: [col('id', 'orders.id'), col('status', 'orders.status')],
-    run: function(){ return { affected: QDB.orders.filter(function(o){ return o.status === 'cancelled' && o.created < '2026-11-01'; }).length }; } },
+    run: function(){ return { affected: QDB.orders.filter(function(o){ return o.status === 'cancelled' && o.ago > 45; }).length }; } },
   { id: 'Q9', title: 'Service errors, last hour', op: 'SELECT', tables: ['metrics'], agg: false, where: true, limit: null, star: false,
     sql: "SELECT service, p95_ms, error_rate\nFROM metrics\nWHERE ts > now() - interval '1 hour';",
     out: [col('service', 'metrics.service'), col('p95_ms', 'metrics.p95_ms'), col('error_rate', 'metrics.error_rate')],
@@ -1304,9 +1317,9 @@ function maskVal(src, v){
 function lvlPts(p){ return p === 0 ? 'ok' : p < 30 ? 'warn' : 'bad'; }
 
 /* ── policy engine ── */
-function evaluateQuery(q){
+function evaluateQuery(q, srv){
   var se = s2.session, u = USERS[se.user], tp = TABLE_POLICY[u.group], prof = Q_PROFILE[u.id];
-  var res = runQ(q), isRead = q.op === 'SELECT', rows = isRead ? res.length : res.affected;
+  var isRead = q.op === 'SELECT', res = srv ? null : runQ(q), rows = srv ? (srv.rows || 0) : (isRead ? res.length : res.affected);
   var t = TICKETS[s2.purpose], hasTicket = s2.purpose !== 'none', ticketMine = hasTicket && t.owner === u.id;
   var ticketRead = ticketMine && (t.kind === 'incident' || t.kind === 'finance');
   var ticketChange = ticketMine && t.kind === 'change';
@@ -1315,11 +1328,13 @@ function evaluateQuery(q){
   // 1. role grant (plain RBAC, hard gate)
   var need = isRead ? 'R' : 'W';
   var missing = q.tables.filter(function(tb){ return !(tp[tb] && tp[tb].indexOf(need) >= 0); });
-  var rbacOk = !missing.length;
+  var rbacOk = srv ? srv.permitted : !missing.length;
+  if (srv && !srv.permitted && !missing.length) missing = q.tables.slice();
   sig.push({ name: 'Role grant', now: u.group + ' needs ' + q.tables.map(function(tb){ return tb + ':' + need; }).join(', '),
-    base: 'grants: ' + Object.keys(tp).map(function(tb){ return tb + ':' + tp[tb]; }).join(', '), pts: null, gate: rbacOk ? 'PERMIT' : 'DENY' });
+    base: 'grants: ' + Object.keys(tp).map(function(tb){ return tb + ':' + tp[tb]; }).join(', ') + (srv ? ' · checked by Postgres as ' + srv.role : ''), pts: null, gate: rbacOk ? 'PERMIT' : 'DENY' });
   var e = { q: q, user: u, rbacOk: rbacOk, missing: missing, need: need, rows: rows, signals: sig, reasons: reasons,
-    ref: 'QRY-' + Math.floor(100000 + Math.random() * 900000), mfaNum: Math.floor(10 + Math.random() * 90), masked: [], limit: null };
+    ref: 'QRY-' + Math.floor(100000 + Math.random() * 900000), mfaNum: Math.floor(10 + Math.random() * 90), masked: [], limit: null,
+    srv: srv, pgError: srv && srv.pg_error };
   if (!rbacOk){
     e.score = null; e.decision = 'deny'; e.label = 'DENY (ROLE)';
     e.steps = [['q-parse', 'ok', q.op + ' · ' + q.tables.length + (q.tables.length > 1 ? ' tables' : ' table')], ['q-rbac', 'bad', 'DENY']];
@@ -1425,6 +1440,7 @@ function syncSession(){
     if (!s2.session || s2.session.key !== key){
       s2.session = { key: key, user: state.user, wd: state.wd, min: state.min, loc: state.loc, vpn: state.vpn, mfa: !!state.lastEvent.mfaPassed, rows: 0 };
       s2.client = Q_PROFILE[state.user].client; s2.purpose = 'none'; s2.screen = 'ready'; s2.busy = false; s2.had = true; s2.last = null;
+      fetch(RBA_API + '/health').catch(function(){}); // wake the backend before the first query
       resetQPanel();
     }
   } else if (s2.session){ s2.session = null; s2.busy = false; }
@@ -1486,23 +1502,34 @@ function qmsg(cls, mark, body){ return '<div class="qmsg"><div class="state-mark
 function fmtCell(v){ return typeof v === 'number' && v % 1 ? v.toFixed(2) : String(v); }
 function renderResult(e){
   var q = e.q;
-  if (q.op !== 'SELECT') return qmsg('c-ok', 'Executed', e.rows + ' cancelled orders older than 1 Nov deleted, ' + e.writeNote + '.<div class="rnote">simulated: the demo data is not changed</div>');
-  var all = runQ(q), shown = e.limit ? all.slice(0, e.limit) : all, mm = {}, why = {};
-  e.masked.forEach(function(m){ mm[m.col] = 1; why[m.why] = 1; });
+  if (q.op !== 'SELECT') return qmsg('c-ok', 'Executed', e.rows + ' cancelled orders older than 45 days deleted, ' + e.writeNote + '.<div class="rnote">' + writeNote(e) + '</div>');
+  var d = e.srv && e.data;
+  if (d && d.refused) return qmsg('c-bad', 'Refused by the gateway', 'The backend refuses this query whatever the score says: ' + esc(d.refused) + '.');
+  var all = d ? d.data : runQ(q), total = d ? d.rows : all.length, shown = d ? all : e.limit ? all.slice(0, e.limit) : all, mm = {}, why = {};
+  e.masked.forEach(function(m){ why[m.why] = 1; if (!d) mm[m.col] = 1; });
+  if (d) d.masked.forEach(function(c){ mm[c] = 1; });
   var head = q.out.map(function(o){ var m = o.s && mm[o.s]; return '<th' + (m ? ' class="m"' : '') + '>' + o.n + (m ? ' *' : '') + '</th>'; }).join('');
   var body = shown.slice(0, 8).map(function(r){
-    return '<tr>' + r.map(function(v, i){ var o = q.out[i], m = o.s && mm[o.s]; return '<td' + (m ? ' class="m"' : '') + '>' + esc(m ? maskVal(o.s, v) : fmtCell(v)) + '</td>'; }).join('') + '</tr>';
+    return '<tr>' + r.map(function(v, i){ var o = q.out[i], m = o.s && mm[o.s]; return '<td' + (m ? ' class="m"' : '') + '>' + esc(m && !d ? maskVal(o.s, v) : fmtCell(v)) + '</td>'; }).join('') + '</tr>';
   }).join('');
   var notes = [shown.length.toLocaleString('en') + ' rows returned' + (shown.length > 8 ? ', first 8 shown' : '')];
-  if (e.limit && all.length > e.limit) notes.push('capped at ' + e.limit + ' of ' + all.length.toLocaleString('en') + ' (risk ≥ 30)');
-  if (e.masked.length) notes.push('* masked: ' + Object.keys(why).join('; '));
+  if (shown.length < total) notes.push('capped at ' + shown.length + ' of ' + total.toLocaleString('en') + (d ? ' (server cap: 100 rows)' : ' (risk ≥ 30)'));
+  if (Object.keys(mm).length) notes.push('* masked' + (d ? ' by the server' : '') + ': ' + Object.keys(why).join('; '));
+  notes.push(srcNote(e));
   return '<div class="rtable-wrap"><table class="rtable"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div><div class="rnote">' + notes.join('<br>') + '</div>';
+}
+function srcNote(e){
+  return e.srv ? 'source: Neon Postgres, role ' + e.srv.role + ', ' + (e.data ? e.data.ms : e.srv.ms) + ' ms · read-only transaction, 2 s timeout'
+               : 'source: in-browser demo tables (live backend unreachable)';
+}
+function writeNote(e){
+  return e.srv ? 'ran in Neon as ' + e.srv.role + ' inside a transaction, then rolled back: the demo data is not changed' : 'simulated: the demo data is not changed';
 }
 function renderQOut(){
   var e = s2.last, el = document.getElementById('q-out'), h = '';
   switch (s2.screen){
-    case 'ready': h = '<div class="rnote">Pick a saved query, link a ticket if you have one, and run it. The policy engine decides before anything reaches the database.</div>'; break;
-    case 'checking': h = '<div class="flex items-center gap-3 qmsg"><div class="spinner" style="width:18px;height:18px"></div><span>Checking policy…</span></div>'; break;
+    case 'ready': h = '<div class="rnote">Pick a saved query, link a ticket if you have one, and run it. Postgres first reports your grants and the row count, the risk engine scores it, and only an allowed query fetches rows (masked and capped by the server).</div>'; break;
+    case 'checking': h = '<div class="flex items-center gap-3 qmsg"><div class="spinner" style="width:18px;height:18px"></div><span>Asking Postgres for grants and row count, then scoring… (the first query can take up to 30 s while the backend wakes up)</span></div>'; break;
     case 'result': h = renderResult(e); break;
     case 'mfa':
       h = '<div class="qmsg"><div class="state-mark c-warn">Verify it\'s you</div><div class="muted mb-3">' +
@@ -1511,10 +1538,11 @@ function renderQOut(){
         '<div class="flex gap-2 justify-center"><button class="btn-line ok" onclick="qMfa(true)">Approve on phone</button><button class="btn-line bad" onclick="qMfa(false)">It wasn\'t me</button></div></div>';
       break;
     case 'approval': h = qmsg('c-warn', 'Waiting for approval', 'Writes need an approved change ticket of your own and its window. Here: ' + e.writeNote + '. A second engineer (the on-call lead) has to approve.<div class="mono text-xs mt-2">' + e.ref + '</div>'); break;
-    case 'approved': h = qmsg('c-ok', 'Approved and executed', 'The on-call lead approved it (four-eyes). ' + e.rows + ' cancelled orders deleted.<div class="rnote">simulated: the demo data is not changed</div>'); break;
+    case 'approved': h = qmsg('c-ok', 'Approved and executed', 'The on-call lead approved it (four-eyes). ' + e.rows + ' cancelled orders deleted.<div class="rnote">' + writeNote(e) + '</div>'); break;
+    case 'loading': h = '<div class="flex items-center gap-3 qmsg"><div class="spinner" style="width:18px;height:18px"></div><span>Running in Neon as ' + esc(e.srv.role) + '…</span></div>'; break;
     case 'rejected': h = qmsg('c-bad', 'Rejected', 'The on-call lead rejected the change. Nothing was deleted.'); break;
     case 'blocked': h = qmsg('c-bad', 'Query blocked', 'The policy engine stopped this query before it reached the database' + (e.hard ? ': ' + e.hard : ' (risk ' + e.score + ')') + '. SecOps has been alerted. Quote:<div class="mono text-xs mt-2">' + e.ref + '</div>'); break;
-    case 'deny': h = qmsg('c-bad', 'Permission denied', '<span class="mono text-xs">ERROR: permission denied for table ' + e.missing[0] + '</span><br>Your group ' + e.user.group + ' has no ' + (e.need === 'R' ? 'read' : 'write') + ' grant here. Plain RBAC: no score is needed.'); break;
+    case 'deny': h = qmsg('c-bad', 'Permission denied', '<span class="mono text-xs">ERROR: ' + esc(e.pgError || 'permission denied for table ' + e.missing[0]) + '</span><br>Your group ' + e.user.group + ' has no ' + (e.need === 'R' ? 'read' : 'write') + ' grant here. Plain RBAC: no score is needed.' + (e.srv ? '<div class="rnote">refused by Postgres itself (role ' + esc(e.srv.role) + '), not by this page</div>' : '<div class="rnote">' + srcNote(e) + '</div>')); break;
   }
   el.innerHTML = h;
 }
@@ -1527,7 +1555,15 @@ function runQuery(){
   resetQPanel(); renderS2();
   document.getElementById('q-pipe-who').textContent = u.login + ' · ' + q.id + ' · ' + CLIENTS[s2.client];
   var p = document.getElementById('q-decision-pill'); p.textContent = 'EVALUATING';
-  var e = evaluateQuery(q); s2.last = e;
+  setStep('q-parse', 'working');
+  rbaFetch('check', q.id, u.id).then(function(srv){
+    if (!s2.session || s2.session.key !== key) return;
+    s2.src = srv ? 'neon' : 'local';
+    animateQuery(evaluateQuery(q, srv), key);
+  });
+}
+function animateQuery(e, key){
+  s2.last = e;
   var steps = e.steps.slice();
   var decLvl = { allow: 'ok', stepup: 'warn', approval: 'warn', block: 'bad', deny: 'bad' }[e.decision];
   steps.push(['q-dec', decLvl, e.label]);
@@ -1563,6 +1599,18 @@ function finishQuery(e){
   pushQFeed(e.user.login + ' · ' + e.q.id, e.score, feedDec, e.q.op === 'SELECT' && e.decision === 'allow' ? (e.limit ? Math.min(e.rows, e.limit) : e.rows) : null);
   renderQStats();
   s2.busy = false; renderS2();
+  if (e.decision === 'allow' && e.srv) fetchRows(e, 'result');
+}
+// After an allow (or an approval), the rows come from Neon, masked and capped by the server.
+function fetchRows(e, done){
+  var key = s2.session && s2.session.key;
+  s2.screen = 'loading'; renderQOut();
+  rbaFetch('run', e.q.id, e.user.id, s2.purpose).then(function(d){
+    if (!s2.session || s2.session.key !== key || s2.last !== e) return;
+    if (d){ e.data = d; if (e.q.op !== 'SELECT') e.rows = d.rows; }
+    else e.srv = null; // backend went away: show the in-browser fallback
+    s2.screen = done; renderQOut();
+  });
 }
 function qMfa(ok){
   var e = s2.last; if (!e || !s2.session) return;
@@ -1670,6 +1718,7 @@ function qApprove(id, ok){
     s2.screen = ok ? 'approved' : 'rejected';
     document.getElementById('q-enforced').textContent = enforcedText(e).replace('held · waiting for a second approver (four-eyes)', ok ? 'executed after second approval (four-eyes)' : 'not executed · rejected by second approver');
     renderQStats(); renderQOut();
+    if (ok && e.srv) fetchRows(e, 'approved');
   }
 }
 

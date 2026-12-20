@@ -128,6 +128,8 @@ RATE_LIMITS = {
     "/spikes/health":          (10, 60),
     "/analyze/latency/whatif": (10, 30),
     "/health":                 (30, 120),
+    "/rba/check":              (30, 300),
+    "/rba/run":                (30, 300),
 }
 DEFAULT_LIMIT = (60, 600)
 _rl_hits: dict = {}
@@ -1109,3 +1111,35 @@ def obs_tool_events(limit: int = Query(default=50, ge=1, le=500)):
 def obs_tool_clear_events():
     _redis_req("GET", f"/del/{_OBS_TOOL_REDIS_KEY}")
     return {"cleared": True}
+
+
+# ─── Risk-access Scenario 2: RBAC query console on Neon (rba schema) ─────────
+
+import rba_console
+
+RBA_USER = "^(anna|tomasz)$"
+RBA_QUERY = "^Q[1-9]$"
+RBA_TICKET = "^(none|INC-4471|FIN-0932|CHG-2210)$"
+
+
+def _rba(q, user, ticket, mode):
+    if not rba_console.ENABLED:
+        return JSONResponse({"error": "rba console offline"}, status_code=503)
+    try:
+        return rba_console.execute(q, user, ticket, mode)
+    except Exception as e:
+        print(f"rba {mode}: {type(e).__name__}: {e}")
+        return JSONResponse({"error": "database unavailable"}, status_code=503)
+
+
+@app.get("/rba/check")
+def rba_check(q: str = Query(pattern=RBA_QUERY), user: str = Query(pattern=RBA_USER)):
+    """Postgres permission check + row count, run as the user's group role, rolled back."""
+    return _rba(q, user, "none", "check")
+
+
+@app.get("/rba/run")
+def rba_run(q: str = Query(pattern=RBA_QUERY), user: str = Query(pattern=RBA_USER),
+            ticket: str = Query(default="none", pattern=RBA_TICKET)):
+    """The saved query's rows, masked and capped at 100, run as the group role, rolled back."""
+    return _rba(q, user, ticket, "run")
